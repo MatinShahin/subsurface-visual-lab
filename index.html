@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Subsurface Visual Lab: open-source, visual-first simulators for oil & gas, CO2 storage, hydrogen storage and geothermal energy. Developed by Matin Shahin.">
+<title>Subsurface Visual Lab</title>
+<link rel="icon" href="assets/logo-mark.png">
+<link rel="stylesheet" href="assets/common.css">
+<style>
+  .hero{position:relative;max-width:1500px;margin:0 auto;padding:56px 22px 30px;display:grid;grid-template-columns:1.2fr 1fr;gap:30px;align-items:center}
+  .hero h1{font-size:clamp(34px,5vw,62px);line-height:1.03;letter-spacing:-.03em}
+  .hero p.lead{font-size:18px;color:var(--ink-2);max-width:640px;margin:18px 0 22px}
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--cyan);margin-bottom:14px;display:flex;align-items:center;gap:10px}
+  .eyebrow::before{content:"";width:34px;height:1px;background:var(--brand)}
+  .hero-cta{display:flex;gap:10px;flex-wrap:wrap}
+  .hero-visual{position:relative;height:420px;border-radius:24px;overflow:hidden;border:1px solid var(--line);background:#060b18;box-shadow:0 40px 80px -40px rgba(25,211,245,.35)}
+  .hero-visual canvas{width:100%;height:100%;display:block}
+  .hero-visual .tag{position:absolute;left:14px;bottom:12px;font-family:var(--mono);font-size:11px;color:var(--ink-2);letter-spacing:.1em}
+  .stats{display:flex;gap:26px;flex-wrap:wrap;margin-top:26px}
+  .stats div b{display:block;font-family:var(--mono);font-size:28px}
+  .stats div span{font-size:12px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.12em}
+  .filters{max-width:1500px;margin:8px auto 0;padding:0 22px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+  .filters h2{font-size:22px}
+  .grid{max-width:1500px;margin:0 auto;padding:18px 22px 10px;display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:18px}
+  .tool{position:relative;display:flex;flex-direction:column;text-decoration:none;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:20px;overflow:hidden;transition:transform .2s, border-color .2s, box-shadow .2s}
+  .tool:hover{transform:translateY(-4px);border-color:rgba(25,211,245,.55);box-shadow:0 24px 50px -24px rgba(25,211,245,.45)}
+  .tool canvas{width:100%;height:170px;display:block;background:#070c1c;border-bottom:1px solid var(--line)}
+  .tool .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:8px;flex:1}
+  .tool .num{position:absolute;top:12px;left:12px;font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:7px;background:rgba(5,9,20,.75);border:1px solid var(--line-2);color:var(--cyan)}
+  .tool .dom{position:absolute;top:12px;right:12px}
+  .tool h3{font-size:18px}
+  .tool p{margin:0;font-size:13.5px;color:var(--ink-2)}
+  .tool ul{margin:4px 0 0;padding-left:18px;font-size:12.5px;color:var(--ink-3)}
+  .tool .go{margin-top:auto;padding-top:10px;font-family:var(--mono);font-size:12px;color:var(--cyan);letter-spacing:.1em}
+  .about{max-width:1500px;margin:26px auto 0;padding:0 22px;display:grid;grid-template-columns:repeat(2,1fr);gap:18px}
+  .about .card .bd p{color:var(--ink-2);font-size:14px;margin:0 0 8px}
+  .dev{display:flex;gap:16px;align-items:center}
+  .dev .avatar{width:56px;height:56px;border-radius:16px;background:var(--brand);display:grid;place-items:center;font-weight:800;font-size:20px;color:#fff;flex:none;box-shadow:0 10px 30px -10px rgba(124,58,237,.8)}
+  @media(max-width:900px){.hero{grid-template-columns:1fr;padding-top:28px}.hero-visual{height:240px}.about{grid-template-columns:1fr}}
+  .founder{isolation:isolate;max-width:1500px;margin:26px auto 10px;padding:28px 42px;display:grid;grid-template-columns:220px 1fr;gap:34px;align-items:center;position:relative}
+  .founder::before{content:"";position:absolute;inset:0 22px;border-radius:24px;background:var(--brand-soft);border:1px solid var(--line);z-index:-1}
+  .founder .ring{width:200px;height:200px;border-radius:50%;padding:4px;background:var(--brand);box-shadow:0 20px 60px -20px rgba(124,58,237,.8);margin-left:20px}
+  .founder .ring img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;border:4px solid #070c1c}
+  .founder h2{font-size:clamp(28px,3.4vw,42px);letter-spacing:-.02em;margin:2px 0 10px}
+  .founder .roles{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:6px}
+  .founder .roles li{font-size:15px;color:var(--ink-2);padding-left:18px;position:relative}
+  .founder .roles li::before{content:"";position:absolute;left:0;top:8px;width:8px;height:8px;border-radius:50%;background:var(--brand)}
+  .founder .roles b{color:var(--ink)}
+  .founder p{color:var(--ink-2);max-width:820px;margin:0}
+  @media(max-width:900px){.founder{grid-template-columns:1fr;text-align:left}.founder .ring{width:150px;height:150px;margin:0}}
+  html[data-theme=light] .hero-visual{background:#eef3fa;box-shadow:0 40px 80px -44px rgba(20,60,140,.35)}
+  html[data-theme=light] .tool canvas{background:#f3f6fb}
+  html[data-theme=light] .tool .num{background:rgba(255,255,255,.9)}
+  html[data-theme=light] .tool:hover{box-shadow:0 24px 50px -26px rgba(20,60,140,.35)}
+  html[data-theme=light] .founder .ring img{border-color:#fff}
+</style>
+</head>
+<body>
+<header class="svl-header">
+  <a class="svl-brand" href="index.html"><img class="lg-dark" src="assets/logo-dark.png" alt="Subsurface Visual Lab logo"><img class="lg-light" src="assets/logo-light.png" alt="Subsurface Visual Lab logo"></a>
+  <div class="svl-titles"><h1>Subsurface Visual Lab</h1><div class="sub">Open-source visual simulators for the energy transition underground</div></div>
+  <span class="svl-domain">v1.1 · MIT</span>
+  <a class="svl-dev" href="#founder" title="Matin Shahin"><img src="assets/matin-shahin.jpg" alt="Matin Shahin"><span><b>Matin Shahin</b><small>Founder · Chairman · CTO</small></span></a>
+</header>
+
+<section class="hero">
+  <div>
+    <div class="eyebrow">Open source · MIT</div>
+    <h1>See what happens <span class="grad-text">underground.</span></h1>
+    <p class="lead">From acidizing and hydraulic fracturing to rod pumps, ESPs, gas lift, well logs and seismic, and on to CO₂, hydrogen and geothermal storage. The subsurface is full of uncertainty, and nobody can look inside a reservoir. Subsurface Visual Lab turns the physics of wells, plumes, caverns and heat fronts into live, interactive pictures so engineers, students and decision-makers can build the right mental model in minutes.</p>
+    <div class="hero-cta"><a class="btn primary" href="#tools">Explore the simulators →</a><a class="btn" href="#about">How it works</a><a class="btn" href="#founder">About the developer</a><a class="btn" href="https://github.com/MatinShahin/subsurface-visual-lab" target="_blank" rel="noopener">★ GitHub</a></div>
+    <div class="stats"><div><b class="grad-text">16</b><span>simulators</span></div><div><b class="grad-text">4</b><span>energy domains</span></div><div><b class="grad-text">0</b><span>installs needed</span></div><div><b class="grad-text">100 %</b><span>offline · in-browser</span></div></div>
+  </div>
+  <div class="hero-visual"><canvas id="hero" aria-label="Animated subsurface cross-section"></canvas><span class="tag" style="top:12px;bottom:auto;left:auto;right:14px">LIVE · one subsurface, every process</span></div>
+</section>
+
+<section class="founder" id="founder">
+  <div class="ring"><img src="assets/matin-shahin.jpg" alt="Matin Shahin, portrait"></div>
+  <div class="fbody">
+    <div class="eyebrow">Designed &amp; developed by</div>
+    <h2>Matin Shahin</h2>
+    <ul class="roles">
+      <li><b>Founder, Chairman &amp; CTO</b></li>
+      <li><b>Principal Applied AI Research Scientist</b></li>
+      <li><b>AI Entrepreneur</b></li>
+      <li><b>Co-founder &amp; Research Director</b> · Geoenergy Engineering Research Lab</li>
+    </ul>
+    <p>Subsurface Visual Lab exists to make the underground, from oil and gas wells to CO₂, hydrogen and geothermal reservoirs, visible, understandable and open to everyone. Contributions, ideas and collaborations are welcome.</p>
+  </div>
+</section>
+
+<div class="filters" id="tools"><h2>Simulators</h2><div id="filt"></div></div>
+<section class="grid" id="grid"></section>
+
+<section class="about" id="about">
+  <div class="card"><div class="hd"><h2>Why visual first</h2></div><div class="bd"><p>Underground decisions are made under deep uncertainty. A picture that moves when you change an assumption builds intuition faster than a spreadsheet does, and it makes an assumption's consequences visible to the whole team.</p><p>Every tool pairs an animated scene with transparent, citable engineering equations and exportable data (CSV on every chart).</p></div></div>
+  <div class="card"><div class="hd"><h2>Run anywhere</h2></div><div class="bd"><p>Pure HTML + JavaScript, with no frameworks, servers or internet connection required. On Windows, double-click <span class="mono">Launch-Subsurface-Visual-Lab.bat</span> (or the <span class="mono">.bat</span> inside any tool folder). On macOS or Linux, run <span class="mono">launch.sh</span> or open <span class="mono">index.html</span>.</p><p>You can host it for free with GitHub Pages straight from the repository.</p></div></div>
+</section>
+
+
+<footer class="svl-footer"><div class="dev-card"><img src="assets/matin-shahin.jpg" alt="Matin Shahin"><div><b>Developed by Matin Shahin</b><span>Founder, Chairman &amp; CTO</span><span>Principal Applied AI Research Scientist</span><span>AI Entrepreneur</span><span>Co-founder &amp; Research Director · Geoenergy Engineering Research Lab</span></div></div><span class="sp"></span><img class="lg-dark" src="assets/logo-dark.png" alt="Subsurface Visual Lab logo"><img class="lg-light" src="assets/logo-light.png" alt="Subsurface Visual Lab logo"><div><b>Subsurface Visual Lab</b> v1.1<br>Open source (MIT). Screening-level, educational models: not a substitute for a calibrated simulator or engineering sign-off.</div><span class="sp"></span><span class="mono grad-text" style="font-weight:600">© 2026 Matin Shahin</span></footer>
+
+<script src="assets/common.js"></script>
+<script>
+const TOOLS=[
+ {n:"01",d:"lift",dl:"Production",href:"tools/01-gas-well-liquid-loading/index.html",t:"Gas Well Liquid Loading",p:"Watch a horizontal gas well deplete, then load up with water or condensate. Droplets, falling films and liquid columns move with the local gas velocity.",b:["Turner & Coleman critical velocity, 64 segments","p/z depletion + back-pressure IPR","Shut-in cycles, foam, velocity strings"],k:"well"},
+ {n:"02",d:"ccs",dl:"CCS",href:"tools/02-co2-plume-storage/index.html",t:"CO₂ Plume & Trapping",p:"Inject CO₂ into a dipping saline aquifer and follow the plume for 10,000 years, from structural through residual and dissolution to mineral trapping.",b:["Nordbotten–Celia plume, Peng–Robinson CO₂","Theis pressure vs fracture limit","Convective dissolution fingers"],k:"plume"},
+ {n:"03",d:"h2",dl:"Hydrogen",href:"tools/03-hydrogen-salt-cavern/index.html",t:"Hydrogen Salt-Cavern Storage",p:"Cycle a salt cavern seasonally, daily or for wind firming. Pressure, gas temperature and stored energy respond in real time, and you can compare H₂ against CH₄.",b:["Real-gas PR inventory","Cavern energy balance with wall heat","Operating envelope and curtailment"],k:"cavern"},
+ {n:"04",d:"geo",dl:"Geothermal",href:"tools/04-geothermal-doublet/index.html",t:"Geothermal Doublet",p:"Trace dipole streamlines between injector and producer and watch the cold front creep toward the producer until thermal breakthrough.",b:["Streamline thermal travel time","Gringarten–Sauty breakthrough","Thermal / ORC power and pump load"],k:"doublet"},
+ {n:"05",d:"res",dl:"Reservoir",href:"tools/05-waterflood-buckley-leverett/index.html",t:"Waterflood · Buckley–Leverett",p:"Push water through a reservoir and see the shock front, the Welge tangent and the oil left behind in the pores.",b:["Corey relative permeability","Fractional flow and shock front","Recovery & water cut vs PVI"],k:"flood"},
+ {n:"06",d:"lift",dl:"Production",href:"tools/06-nodal-analysis/index.html",t:"Nodal Analysis",p:"Find where the reservoir's inflow meets the tubing's outflow, then try new tubing sizes, gas lift or a different wellhead pressure.",b:["Vogel composite IPR","Drift-flux multiphase VLP","Stability & gas-lift sensitivity"],k:"nodal"},
+ {n:"07",d:"res",dl:"Drilling",href:"tools/07-drilling-mud-window/index.html",t:"Drilling Mud-Weight Window",p:"Drill through an overpressured section: casing strings appear as you go, and kicks and losses light up when the mud leaves the window.",b:["Compaction overburden, Eaton FG","Bottom-up casing design","Kick / loss / instability events"],k:"drill"},
+ {n:"08",d:"unc",dl:"Uncertainty",href:"tools/08-monte-carlo-volumetrics/index.html",t:"Monte Carlo Volumetrics",p:"Thousands of possible reservoirs drawn one at a time give probabilistic STOIIP, GIIP, CO₂ capacity or geothermal MWe, with P90/P50/P10 and a tornado.",b:["PERT / triangular / uniform","Exceedance curve and tornado","Oil, gas, CCS and geothermal modes"],k:"mc"},
+ {n:"09",d:"stim",dl:"Stimulation",href:"tools/09-matrix-acidizing/index.html",t:"Matrix Acidizing",p:"Pump HCl into a carbonate and watch wormholes branch through the damaged zone, or remove sandstone damage with mud acid, while staying below fracture pressure.",b:["Buijse–Glasbergen wormhole model","PV-to-breakthrough curve and regimes","Skin vs volume, max matrix rate"],k:"acid"},
+ {n:"10",d:"stim",dl:"Stimulation",href:"tools/10-hydraulic-fracturing/index.html",t:"Hydraulic Fracturing",p:"Pump a frac job: pad, then slurry ramps. The fracture grows between stress barriers, leaks off and packs with proppant. Read the net pressure and the folds of increase.",b:["PKN geometry + Carter leak-off","Nolte pad & proppant schedule","Nolte–Smith plot, F_CD, height risk"],k:"frac"},
+ {n:"11",d:"lift",dl:"Artificial lift",href:"tools/11-sucker-rod-pump/index.html",t:"Sucker-Rod Pump",p:"An animated beam unit, rods and downhole valves, with live surface and pump dynamometer cards that show full pump, fluid pound and gas interference.",b:["Rod stretch & plunger stroke","Mills dynamic loads, torque, PRHP","Fillage from inflow and free gas"],k:"rod"},
+ {n:"12",d:"lift",dl:"Artificial lift",href:"tools/12-esp-electrical-submersible-pump/index.html",t:"ESP · Electrical Submersible Pump",p:"Spin up the VSD: pump curves shift with the affinity laws, the operating point slides along the system curve and the impellers spin faster.",b:["Affinity laws 30–70 Hz","System TDH, operating range","BHP, motor size, cooling, gas"],k:"esp"},
+ {n:"13",d:"lift",dl:"Artificial lift",href:"tools/13-gas-lift-unloading/index.html",t:"Gas-Lift Unloading",p:"Design the valve spacing, then inject gas and watch the kill fluid U-tube out as each valve opens and closes until the operating valve takes over.",b:["Graphical valve spacing","Operating valve & point of balance","Lifted rate vs injection gas"],k:"gl"},
+ {n:"14",d:"stim",dl:"Stimulation",href:"tools/14-skin-stimulation-selector/index.html",t:"Skin & Stimulation Selector",p:"Break the total skin into damage, perforation, crushed-zone and partial-penetration parts, see the pressure 'cliff', and compare acid, re-perforation and fracturing.",b:["Hawkins + Karakas–Tariq + McLeod","3-D cone of depression","Treatment ranking by rate gain"],k:"skin"},
+ {n:"15",d:"fe",dl:"Well logging",href:"tools/15-how-well-logging-works/index.html",t:"How Well Logging Works",p:"Follow a wireline job from rig-up to log-up, and look inside each sensor: gamma rays arriving, Cs-137 photons scattering, neutrons slowing on hydrogen, eddy currents and sonic head waves. Meanwhile the log is recorded live in the truck.",b:["Rig up · run in hole · log up","5 sensors, physics animated","Live truck display"],k:"log"},
+ {n:"16",d:"fe",dl:"Seismic",href:"tools/16-how-seismic-acquisition-works/index.html",t:"How Seismic Acquisition Works",p:"Fire a vibroseis or an air gun and watch wavefronts reflect to the geophones. The shot gather records its hyperbolas, NMO flattens them, the stack sums them, and a roll-along builds the stacked section of an anticline.",b:["Land & marine surveys","Shot gather → NMO → stack","Roll-along builds the section"],k:"seis"}
+];
+const DOMS={all:"All",stim:"Stimulation",lift:"Production & lift",res:"Reservoir & drilling",fe:"Logging & seismic",ccs:"CCS",h2:"Hydrogen",geo:"Geothermal",unc:"Uncertainty"};
+const grid=SVL.$("#grid");
+grid.innerHTML=TOOLS.map(t=>`<a class="tool" href="${t.href}" data-d="${t.d}"><canvas data-k="${t.k}"></canvas><span class="num">${t.n}</span><span class="chip dom">${t.dl}</span><div class="body"><h3>${t.t}</h3><p>${t.p}</p><ul>${t.b.map(x=>`<li>${x}</li>`).join("")}</ul><span class="go">OPEN SIMULATOR →</span></div></a>`).join("");
+SVL.seg(SVL.$("#filt"),{options:Object.keys(DOMS).map(k=>({value:k,label:DOMS[k]})),value:"all",onChange:v=>{grid.querySelectorAll(".tool").forEach(c=>c.style.display=(v==="all"||c.dataset.d===v)?"":"none");}});
+
+/* ---- mini animated thumbnails ---- */
+const thumbs=[...grid.querySelectorAll("canvas")].map(cv=>({cv,k:cv.dataset.k,st:null,r:SVL.rng(cv.dataset.k.length*7)}));
+thumbs.forEach(o=>{ o.parts=Array.from({length:70},()=>({a:o.r(),b:o.r(),c:o.r()})); o.st=SVL.canvas(o.cv,()=>{}); });
+function thumb(o,t){
+  const ctx=o.st.ctx,w=o.st.w,h=o.st.h,G=SVL.GEO; ctx.clearRect(0,0,w,h);
+  for(let i=0;i<4;i++){ ctx.fillStyle=G.over[i]; ctx.fillRect(0,h*i/4,w,h/4+1); }
+  if(o.k==="well"){ const x=w*0.3; ctx.fillStyle=G.sand; ctx.fillRect(0,h*0.72,w,h*0.2); ctx.strokeStyle=G.steel; ctx.lineWidth=14; ctx.lineCap="round"; ctx.beginPath(); ctx.moveTo(x,10); ctx.lineTo(x,h*0.62); ctx.quadraticCurveTo(x,h*0.8,x+40,h*0.8); ctx.lineTo(w-20,h*0.8); ctx.stroke(); ctx.strokeStyle="#10203f"; ctx.lineWidth=9; ctx.stroke();
+    ctx.fillStyle="#3b82f6"; SVL.glow(ctx,"#3b82f6",8); o.parts.forEach(p=>{ const s=(p.a+t*0.15*(0.5+p.b))%1; const y=10+s*(h*0.62-10); ctx.fillRect(x-3+p.c*6, h*0.62-(y-10), 2,2); }); SVL.noGlow(ctx); }
+  if(o.k==="plume"){ ctx.fillStyle=G.shale; ctx.fillRect(0,h*0.45,w,12); ctx.fillStyle=G.sand; ctx.fillRect(0,h*0.45+12,w,h*0.3); const r=w*0.25*(0.6+0.4*Math.sin(t*0.5)); const g=ctx.createRadialGradient(w/2,h*0.45+12,0,w/2,h*0.45+12,r); g.addColorStop(0,"rgba(34,211,238,.95)"); g.addColorStop(1,"rgba(34,211,238,0)"); ctx.fillStyle=g; ctx.fillRect(0,h*0.45+12,w,h*0.3); ctx.fillStyle="#e8eeff"; ctx.fillRect(w/2-1.5,0,3,h*0.45+30);
+    ctx.fillStyle="rgba(167,139,250,.7)"; for(let i=0;i<14;i++){ const x=w/2-r*0.8+i*r*1.6/14; ctx.fillRect(x,h*0.45+20,3,10+12*Math.abs(Math.sin(t+i))); } }
+  if(o.k==="cavern"){ ctx.fillStyle=G.salt; ctx.beginPath(); ctx.ellipse(w/2,h,w*0.45,h*0.8,0,Math.PI,0); ctx.fill(); const f=0.5+0.5*Math.sin(t*0.6); const g=ctx.createRadialGradient(w/2,h*0.62,4,w/2,h*0.62,50); g.addColorStop(0,f>0.5?"#f5783c":"#3b82f6"); g.addColorStop(1,"#18223f"); SVL.glow(ctx,"#22d3ee",20); ctx.fillStyle=g; ctx.beginPath(); ctx.ellipse(w/2,h*0.62,26,48,0,0,7); ctx.fill(); SVL.noGlow(ctx); ctx.fillStyle="#e8eeff"; ctx.fillRect(w/2-1.5,0,3,h*0.62-46);
+    ctx.fillStyle="#bff4ff"; o.parts.slice(0,30).forEach(p=>{ ctx.beginPath(); ctx.arc(w/2+Math.sin(t*2*p.b+p.a*9)*18, h*0.62+Math.cos(t*2*p.c+p.a*5)*38,1.2,0,7); ctx.fill(); }); }
+  if(o.k==="doublet"){ const cx=w/2, cy=h/2, L=w*0.28; const fr=(t*0.08)%1; const g=ctx.createRadialGradient(cx-L/2,cy,0,cx-L/2,cy,L*1.3*fr+5); g.addColorStop(0,"rgba(37,99,235,.95)"); g.addColorStop(1,"rgba(37,99,235,0)"); ctx.fillStyle="rgba(112,40,40,.55)"; ctx.fillRect(0,0,w,h); ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle="rgba(220,235,255,.3)"; for(let k=-5;k<=5;k++){ ctx.beginPath(); ctx.moveTo(cx-L/2,cy); ctx.quadraticCurveTo(cx,cy+k*22,cx+L/2,cy); ctx.stroke(); } [[cx-L/2,"#19d3f5"],[cx+L/2,"#f5783c"]].forEach(([x,c])=>{ SVL.glow(ctx,c,14); ctx.fillStyle=c; ctx.beginPath(); ctx.arc(x,cy,6,0,7); ctx.fill(); SVL.noGlow(ctx); }); }
+  if(o.k==="flood"){ const f=((t*0.1)%1.2); for(let x=0;x<w;x+=3){ const u=x/w; const s=u<f? Math.max(0.3,1-(u/f)*0.5):0; ctx.fillStyle=s?`rgba(37,140,245,${0.4+s*0.5})`:"rgba(138,90,43,.9)"; ctx.fillRect(x,h*0.3,3,h*0.4); } ctx.fillStyle="rgba(74,58,34,.9)"; o.parts.forEach(p=>{ ctx.beginPath(); ctx.arc(p.a*w,h*0.3+p.b*h*0.4,2+p.c*3,0,7); ctx.fill(); }); }
+  if(o.k==="nodal"){ ctx.fillStyle="rgba(11,18,38,.85)"; ctx.fillRect(0,0,w,h); ctx.strokeStyle="#cf800a"; ctx.lineWidth=2.5; SVL.glow(ctx,"#cf800a",8); ctx.beginPath(); for(let i=0;i<=40;i++){ const q=i/40; ctx.lineTo(20+q*(w-40), 20+ (h-40)*(1-Math.sqrt(1-q*q*0.98))); } ctx.stroke();
+    const sh=Math.sin(t*0.7)*12; ctx.strokeStyle="#13a6c4"; SVL.glow(ctx,"#13a6c4",8); ctx.beginPath(); for(let i=0;i<=40;i++){ const q=i/40; ctx.lineTo(20+q*(w-40), h*0.45+sh+ 60*(q-0.35)**2*(q<0.35?3:1)-10); } ctx.stroke(); SVL.noGlow(ctx); }
+  if(o.k==="drill"){ ctx.fillStyle="rgba(245,120,60,.18)"; ctx.fillRect(0,h*0.55,w,h*0.45); const d=((t*0.12)%1)*h*0.9; const cx=w/2; [[34,0.25],[24,0.5],[16,0.75]].forEach(([hw,f])=>{ if(d>h*f){ ctx.fillStyle=G.steel; ctx.fillRect(cx-hw,0,3,h*f); ctx.fillRect(cx+hw-3,0,3,h*f);} }); ctx.fillStyle="rgba(37,164,118,.35)"; ctx.fillRect(cx-12,0,24,d); ctx.fillStyle="#19d3f5"; SVL.glow(ctx,"#19d3f5",14); ctx.beginPath(); ctx.moveTo(cx-7,d-5); ctx.lineTo(cx+7,d-5); ctx.lineTo(cx,d+6); ctx.fill(); SVL.noGlow(ctx); }
+  if(o.k==="mc"){ ctx.fillStyle="rgba(11,18,38,.85)"; ctx.fillRect(0,0,w,h); const nb=30; for(let i=0;i<nb;i++){ const u=(i+0.5)/nb; const v=Math.exp(-((u-0.4)**2)/0.035)*(0.6+0.4*Math.min(1,(t*0.2)%1.5)); ctx.fillStyle=i/nb<0.1||i/nb>0.9?"#9575e8":"#13a6c4"; SVL.rrect(ctx,10+i*(w-20)/nb,h-14-v*(h-34),(w-20)/nb-2,v*(h-34),2); ctx.fill(); } o.parts.forEach(p=>{ const y=((p.a+t*0.3*(0.5+p.b))%1)*h; ctx.fillStyle="rgba(232,238,255,.6)"; ctx.fillRect(10+p.c*(w-20),y,2,2); }); }
+  if(o.k==="acid"){ ctx.fillStyle="#2b2f45"; ctx.fillRect(0,0,w,h); const cx=w/2,cy=h/2; const g=ctx.createRadialGradient(cx,cy,4,cx,cy,40); g.addColorStop(0,"rgba(138,90,43,.9)"); g.addColorStop(1,"rgba(138,90,43,0)"); ctx.fillStyle=g; ctx.beginPath(); ctx.arc(cx,cy,40,0,7); ctx.fill(); const L=20+((t*12)%60); SVL.glow(ctx,"#25d38a",8); ctx.strokeStyle="#25d38a"; ctx.lineWidth=1.6; for(let i=0;i<9;i++){ let a=i/9*6.283, x=cx, y=cy; ctx.beginPath(); ctx.moveTo(x,y); for(let s=0;s<L;s+=4){ a+=Math.sin(i*7+s*0.3)*0.25; x+=Math.cos(a)*4; y+=Math.sin(a)*4; ctx.lineTo(x,y);} ctx.stroke(); } SVL.noGlow(ctx); ctx.fillStyle="#0b1226"; ctx.beginPath(); ctx.arc(cx,cy,6,0,7); ctx.fill(); }
+  if(o.k==="frac"){ ctx.fillStyle=G.shale; ctx.fillRect(0,h*0.25,w,h*0.5); ctx.fillStyle=G.sand; ctx.fillRect(0,h*0.36,w,h*0.28); const L=w*0.42*Math.min(1,((t*0.15)%1.3)); ctx.fillStyle="rgba(37,211,138,.15)"; ctx.beginPath(); ctx.ellipse(w/2,h/2,L+10,h*0.17,0,0,7); ctx.fill(); const g=ctx.createLinearGradient(w/2-L,0,w/2+L,0); g.addColorStop(0,"#7dd3fc"); g.addColorStop(0.35,"#f59e0b"); g.addColorStop(0.65,"#f59e0b"); g.addColorStop(1,"#7dd3fc"); SVL.glow(ctx,"#f59e0b",12); ctx.fillStyle=g; ctx.beginPath(); ctx.ellipse(w/2,h/2,Math.max(2,L),h*0.13,0,0,7); ctx.fill(); SVL.noGlow(ctx); ctx.fillStyle=G.steel; ctx.fillRect(w/2-2,0,4,h*0.75); }
+  if(o.k==="rod"){ ctx.fillStyle="#0a1a2e"; ctx.fillRect(0,0,w,h*0.75); const a=Math.sin(t*2)*0.25, px=w*0.55, py=h*0.3; ctx.strokeStyle=G.steel; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(px-20,h*0.75); ctx.lineTo(px,py); ctx.lineTo(px+20,h*0.75); ctx.stroke(); const hx=px-Math.cos(a)*90, hy=py+Math.sin(a)*90; ctx.strokeStyle="#cbd5f0"; ctx.lineWidth=6; ctx.beginPath(); ctx.moveTo(hx,hy); ctx.lineTo(px+Math.cos(a)*60,py-Math.sin(a)*60); ctx.stroke(); SVL.glow(ctx,"#19d3f5",10); ctx.fillStyle="#19d3f5"; ctx.beginPath(); ctx.arc(hx,hy,14,Math.PI*0.5,Math.PI*1.5); ctx.fill(); SVL.noGlow(ctx); ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(hx-14,hy); ctx.lineTo(hx-14,h); ctx.stroke(); ctx.fillStyle="#7c3aed"; ctx.beginPath(); ctx.arc(px+70+Math.cos(t*4)*14,h*0.6+Math.sin(t*4)*14,10,0,7); ctx.fill(); }
+  if(o.k==="esp"){ const cx=w/2; ctx.fillStyle="#0b1226"; ctx.fillRect(cx-30,0,60,h); ctx.fillStyle="#1e3a6e"; ctx.fillRect(cx-14,h*0.15,28,h*0.45); SVL.glow(ctx,"#19d3f5",10); ctx.strokeStyle="#7df0ff"; ctx.lineWidth=1.5; for(let i=0;i<8;i++){ const y=h*0.18+i*h*0.05; for(let b=0;b<3;b++){ const aa=t*6+i*0.6+b*2.09; ctx.beginPath(); ctx.moveTo(cx,y); ctx.lineTo(cx+Math.cos(aa)*12,y+Math.sin(aa)*2); ctx.stroke(); } } SVL.noGlow(ctx); ctx.fillStyle="#7c3aed"; SVL.glow(ctx,"#7c3aed",12); ctx.fillRect(cx-14,h*0.66,28,h*0.25); SVL.noGlow(ctx); ctx.fillStyle="#f59e0b"; for(let k=0;k<5;k++){ ctx.fillRect(cx-2,((k/5+t*0.4)%1)*h*0.15,4,6);} ctx.fillStyle="#0b1226"; SVL.rrect(ctx,12,12,70,30,6); ctx.fill(); SVL.label(ctx,(50+10*Math.sin(t*0.5)).toFixed(1)+" Hz",20,27,{size:12,bold:true,serif:true,color:"#19d3f5"}); }
+  if(o.k==="gl"){ const cx=w/2; ctx.fillStyle="#0b1226"; ctx.fillRect(cx-34,0,68,h); const lvl=h*(0.2+0.6*((t*0.12)%1)); ctx.fillStyle="rgba(34,211,238,.25)"; ctx.fillRect(cx-34,0,24,lvl); ctx.fillRect(cx+10,0,24,lvl); ctx.fillStyle="rgba(138,90,43,.85)"; ctx.fillRect(cx-34,lvl,24,h-lvl); ctx.fillRect(cx+10,lvl,24,h-lvl); ctx.fillStyle="rgba(138,90,43,.8)"; ctx.fillRect(cx-10,0,20,h); ctx.fillStyle="rgba(233,246,255,.9)"; for(let i=0;i<25;i++){ const y=lvl-((i/25+t*0.3)%1)*lvl; ctx.beginPath(); ctx.arc(cx-6+(i*7)%12,y,1.6,0,7); ctx.fill(); } [0.3,0.5,0.7].forEach(f=>{ const y=h*f; ctx.fillStyle= y<lvl-4?"#ff5d6c": Math.abs(y-lvl)<h*0.2?"#25d38a":"#6f7ca3"; ctx.fillRect(cx+10,y-5,8,10); }); }
+  if(o.k==="skin"){ const cx=w/2, cy=h*0.3; for(let i=24;i>=0;i--){ const u=i/24; const z=(1-Math.pow(u,0.25))*h*0.55+(u<0.2?(0.2-u)*120:0); ctx.strokeStyle=`rgba(${Math.round(124+(25-124)*u)},${Math.round(58+(211-58)*u)},${Math.round(237+(245-237)*u)},.8)`; ctx.beginPath(); ctx.ellipse(cx,cy+z,Math.max(1,w*0.42*u),Math.max(0.5,w*0.1*u),0,0,7); ctx.stroke(); } SVL.glow(ctx,"#ff5d6c",10); ctx.strokeStyle="#ff5d6c"; ctx.lineWidth=2.5; ctx.beginPath(); ctx.moveTo(cx+w*0.084,cy+h*0.3); ctx.lineTo(cx+3,cy+h*0.62+Math.sin(t)*4); ctx.stroke(); SVL.noGlow(ctx); ctx.fillStyle="#cbd5f0"; ctx.fillRect(cx-2,0,4,cy+h*0.62); }
+  if(o.k==="log"){ ctx.fillStyle="rgba(11,18,38,.9)"; ctx.fillRect(0,0,w,h); const cols=[["#25d38a",0.12],["#ff5d6c",0.38],["#19d3f5",0.62],["#a78bfa",0.84]]; const tool=((t*0.15)%1); cols.forEach(([c,x0],k)=>{ ctx.strokeStyle=c; ctx.lineWidth=1.4; ctx.beginPath(); for(let y=h;y>=h*(1-tool);y-=2){ const z=y/h; const sand=z>0.35&&z<0.7; const v=(sand?(k===0?-1:k===1?1.2:k===2?-0.8:0.5):0)*20+Math.sin(y*0.3+k*5)*4; ctx.lineTo(w*x0+v,y);} ctx.stroke(); }); ctx.fillStyle="rgba(245,181,61,.4)"; ctx.fillRect(w*0.55,h*0.35,w*0.12,h*0.12); SVL.glow(ctx,"#19d3f5",10); ctx.fillStyle="#19d3f5"; ctx.fillRect(6,h*(1-tool)-10,8,22); SVL.noGlow(ctx); }
+  if(o.k==="seis"){ ctx.fillStyle="#0b1226"; ctx.fillRect(0,0,w,h); const n=40; for(let j=0;j<n;j++){ const x=10+j*(w-20)/n, th=(1-j/n)*40; const rv=Math.min(n,((t*8)%(n+10)))>j; if(!rv) continue; for(let y=0;y<h;y+=2){ const a=Math.exp(-(((y-60)/9)**2))-Math.exp(-(((y-60-th)/9)**2)); const u=SVL.clamp(a,-1,1); ctx.fillStyle=u>0?`rgba(245,120,60,${u})`:`rgba(37,99,235,${-u})`; ctx.fillRect(x,y+20,(w-20)/n+1,2);} } }
+}
+/* ---- hero scene: one subsurface, every process ---- */
+const hero=SVL.$("#hero"); const hs=SVL.canvas(hero,()=>{}); const hr=SVL.rng(77);
+const P_OIL=Array.from({length:70},()=>({u:hr(),s:hr()})), P_CO2=Array.from({length:60},()=>({u:hr(),s:hr(),a:hr()})), P_H2=Array.from({length:40},()=>({x:hr(),y:hr(),vx:hr()-.5,vy:hr()-.5})), P_HEAT=Array.from({length:60},()=>({u:hr(),s:hr()}));
+function heroDraw(t){ const ctx=hs.ctx,w=hs.w,h=hs.h; ctx.clearRect(0,0,w,h);
+  const g0=h*0.2; // ground level
+  // sky
+  const sky=ctx.createLinearGradient(0,0,0,g0); sky.addColorStop(0,"#050a18"); sky.addColorStop(1,"#0c1c38"); ctx.fillStyle=sky; ctx.fillRect(0,0,w,g0);
+  for(let i=0;i<40;i++){ const r=SVL.rng(i+3); ctx.fillStyle=`rgba(220,235,255,${0.2+0.5*Math.abs(Math.sin(t*0.7+i))})`; ctx.fillRect(r()*w,r()*g0*0.7,1.2,1.2); }
+  // layered earth with an anticline in the middle
+  const X=u=>u*w, anti=u=>0.11*h*Math.exp(-(((u-0.5)/0.13)**2));
+  const tops=[0,0.07,0.17,0.30,0.42,0.56,0.70]; const cols=["#1e2c40","#253455","#2d3a60","#3a3552","#4a3d27","#283252","#1a2038"];
+  for(let k=tops.length-1;k>=0;k--){ ctx.fillStyle=cols[k]; ctx.beginPath(); ctx.moveTo(0,h);
+    for(let i=0;i<=60;i++){ const u=i/60; const y=g0+tops[k]*(h-g0)*1.12 - (k>=2&&k<=4?anti(u):0) + Math.sin(u*9+k)*2; ctx.lineTo(X(u),y); } ctx.lineTo(w,h); ctx.closePath(); ctx.fill(); }
+  const yL=(k,u)=>g0+tops[k]*(h-g0)*1.12-(k>=2&&k<=4?anti(u):0)+Math.sin(u*9+k)*2;
+  // layer boundaries + texture
+  for(let k=1;k<tops.length;k++){ ctx.strokeStyle=k===3?"rgba(200,210,240,.45)":"rgba(150,165,210,.18)"; ctx.lineWidth=k===3?1.6:1; ctx.beginPath(); for(let i=0;i<=60;i++){ const u=i/60; ctx.lineTo(X(u),yL(k,u)); } ctx.stroke(); }
+  SVL.speckle(ctx,0,g0,w,h-g0,"rgba(220,230,255,.07)",0.004,9);
+  SVL.label(ctx,"cap rock (seal)",w*0.27,yL(3,0.27)+9,{size:9,color:"#b9c3e6"}); SVL.label(ctx,"reservoir sandstone",w*0.27,yL(4,0.27)-10,{size:9,color:"#f0c987"});
+  // oil & gas trap under the anticline crest
+  ctx.save(); ctx.beginPath(); for(let i=0;i<=60;i++){ const u=0.36+0.28*i/60; ctx.lineTo(X(u),yL(3,u)+1); } for(let i=60;i>=0;i--){ const u=0.36+0.28*i/60; ctx.lineTo(X(u),Math.min(yL(4,u),yL(3,0.5)+h*0.11)); } ctx.closePath(); ctx.clip();
+  const og=ctx.createLinearGradient(0,yL(3,0.5),0,yL(3,0.5)+h*0.11); og.addColorStop(0,"rgba(255,93,108,.85)"); og.addColorStop(0.35,"rgba(245,158,11,.85)"); og.addColorStop(1,"rgba(245,158,11,.25)"); ctx.fillStyle=og; ctx.fillRect(0,0,w,h); ctx.restore();
+  // salt dome with H2 cavern (left)
+  const sx=w*0.14; ctx.fillStyle="#2f3552"; ctx.beginPath(); ctx.moveTo(sx-w*0.11,h); ctx.bezierCurveTo(sx-w*0.1,h*0.55,sx+w*0.1,h*0.55,sx+w*0.11,h); ctx.fill();
+  const cy=h*0.78; const hg=ctx.createRadialGradient(sx,cy,2,sx,cy,h*0.09); hg.addColorStop(0,"rgba(125,211,252,.95)"); hg.addColorStop(1,"rgba(125,211,252,.15)"); SVL.glow(ctx,"#7dd3fc",18+6*Math.sin(t*2)); ctx.fillStyle=hg; ctx.beginPath(); ctx.ellipse(sx,cy,w*0.022,h*0.085,0,0,7); ctx.fill(); SVL.noGlow(ctx);
+  ctx.fillStyle="#e0f6ff"; P_H2.forEach(p=>{ p.x+=p.vx*0.01; p.y+=p.vy*0.01; if(p.x<0||p.x>1) p.vx*=-1; if(p.y<0||p.y>1) p.vy*=-1; ctx.fillRect(sx+(p.x-0.5)*w*0.03,cy+(p.y-0.5)*h*0.14,1.4,1.4); });
+  // geothermal hot zone (right, deep)
+  const hz=ctx.createRadialGradient(w*0.86,h*1.02,10,w*0.86,h*1.02,h*0.42); hz.addColorStop(0,"rgba(245,110,60,.75)"); hz.addColorStop(1,"rgba(245,110,60,0)"); ctx.fillStyle=hz; ctx.fillRect(w*0.6,h*0.55,w*0.4,h*0.45);
+  // CO2 plume under the seal (right-centre)
+  const cx2=w*0.7; const pl=ctx.createRadialGradient(cx2,yL(3,0.7)+8,2,cx2,yL(3,0.7)+8,w*0.09); pl.addColorStop(0,"rgba(34,211,238,.8)"); pl.addColorStop(1,"rgba(34,211,238,0)"); ctx.fillStyle=pl; ctx.beginPath(); ctx.ellipse(cx2,yL(3,0.7)+12,w*0.09*(0.85+0.15*Math.sin(t*0.6)),h*0.035,0,0,7); ctx.fill();
+  // ---- surface facilities & wells ----
+  const well=(x,y1,col,glow)=>{ ctx.strokeStyle="rgba(200,215,255,.55)"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x,g0); ctx.lineTo(x,y1); ctx.stroke(); if(glow){ SVL.glow(ctx,col,14); ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,y1,3.5,0,7); ctx.fill(); SVL.noGlow(ctx);} };
+  // ground strip
+  ctx.fillStyle="#12324a"; ctx.fillRect(0,g0-3,w,3);
+  // H2: electrolyser + wind turbine
+  well(sx,cy-h*0.085,"#7dd3fc",false); ctx.fillStyle="#3a4766"; ctx.fillRect(sx-14,g0-12,28,9); 
+  const tx=sx+w*0.06; ctx.strokeStyle="#cbd5f0"; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(tx,g0); ctx.lineTo(tx,g0-h*0.13); ctx.stroke(); for(let k=0;k<3;k++){ const a=t*2+k*2.094; ctx.beginPath(); ctx.moveTo(tx,g0-h*0.13); ctx.lineTo(tx+Math.cos(a)*h*0.06,g0-h*0.13+Math.sin(a)*h*0.06); ctx.stroke(); }
+  // oil: drilling rig + pumpjack + producer
+  const ox=w*0.47; ctx.strokeStyle="#9fb3e8"; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(ox-10,g0); ctx.lineTo(ox,g0-h*0.14); ctx.lineTo(ox+10,g0); ctx.moveTo(ox-6,g0-h*0.05); ctx.lineTo(ox+6,g0-h*0.05); ctx.moveTo(ox-3,g0-h*0.1); ctx.lineTo(ox+3,g0-h*0.1); ctx.stroke();
+  well(ox,yL(3,0.47)+h*0.06,"#f59e0b",true);
+  const px=w*0.56, a=Math.sin(t*2)*0.25; ctx.strokeStyle="#cbd5f0"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(px-Math.cos(a)*16,g0-14+Math.sin(a)*16); ctx.lineTo(px+Math.cos(a)*14,g0-14-Math.sin(a)*14); ctx.stroke(); ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(px-6,g0); ctx.lineTo(px,g0-14); ctx.lineTo(px+6,g0); ctx.stroke();
+  well(px-16,yL(3,0.56)+h*0.05,"#f59e0b",true);
+  ctx.fillStyle="#f59e0b"; P_OIL.forEach(p=>{ const yy=yL(3,0.47)+h*0.06-((p.u+t*0.15*(0.6+p.s))%1)*(yL(3,0.47)+h*0.06-g0); ctx.fillRect(ox-1,yy,2,2); });
+  // CO2 injector + capture plant
+  well(cx2,yL(3,0.7)+12,"#22d3ee",true); ctx.fillStyle="#3a4766"; ctx.fillRect(cx2-16,g0-14,22,11); ctx.fillRect(cx2+8,g0-22,5,19);
+  ctx.fillStyle="#7df0ff"; P_CO2.forEach(p=>{ const yy=g0+((p.u+t*0.2*(0.6+p.s))%1)*(yL(3,0.7)+12-g0); ctx.fillRect(cx2-1,yy,2,2); });
+  // geothermal doublet + plant with steam
+  const g1=w*0.82,g2=w*0.92; well(g1,h*0.9,"#3b82f6",true); well(g2,h*0.9,"#f5783c",true); ctx.fillStyle="#3a4766"; ctx.beginPath(); ctx.moveTo(g1+8,g0); ctx.lineTo(g1+12,g0-20); ctx.lineTo(g1+26,g0-20); ctx.lineTo(g1+30,g0); ctx.fill();
+  for(let k=0;k<5;k++){ const ph=(t*0.4+k/5)%1; ctx.fillStyle=`rgba(230,240,255,${0.35*(1-ph)})`; ctx.beginPath(); ctx.arc(g1+19+Math.sin(k+t)*4,g0-22-ph*28,4+ph*8,0,7); ctx.fill(); }
+  ctx.fillStyle="#f5783c"; P_HEAT.forEach(p=>{ const yy=h*0.9-((p.u+t*0.12*(0.6+p.s))%1)*(h*0.9-g0); ctx.fillRect(g2-1,yy,2,2); });
+  // seismic: vibroseis + expanding wavefronts + geophones
+  const vx=w*0.3; ctx.fillStyle="#3a4766"; SVL.rrect(ctx,vx-12,g0-10,22,8,2); ctx.fill(); ctx.fillStyle="#f5b53d"; ctx.fillRect(vx-5,g0-3,10,3);
+  for(let k=0;k<3;k++){ const ph=((t*0.35)+k/3)%1; const R=ph*h*0.75; ctx.strokeStyle=`rgba(167,139,250,${0.55*(1-ph)})`; ctx.lineWidth=1.5; ctx.beginPath(); ctx.ellipse(vx,g0,R*1.4,R,0,0,Math.PI); ctx.stroke(); }
+  ctx.fillStyle="#a78bfa"; for(let i=-6;i<=6;i++){ const gx=vx+i*w*0.018; ctx.beginPath(); ctx.moveTo(gx,g0-5); ctx.lineTo(gx-2.5,g0); ctx.lineTo(gx+2.5,g0); ctx.fill(); }
+  // tags
+  const tag=(x,y,txt,col)=>SVL.label(ctx,txt,x,y,{size:10,bold:true,serif:true,bg:"rgba(5,9,20,.78)",border:true,borderColor:col,color:col,align:"center"});
+  tag(sx,cy-h*0.13,"H₂ CAVERN","#7dd3fc"); tag(vx,g0+h*0.2,"SEISMIC","#a78bfa"); tag(w*0.5,yL(3,0.5)+h*0.15,"OIL & GAS TRAP","#f5b53d"); tag(cx2,yL(3,0.7)+h*0.08,"CO₂ STORAGE","#22d3ee"); tag(w*0.87,h*0.72,"GEOTHERMAL","#f5783c");
+  ctx.fillStyle="rgba(255,255,255,.025)"; for(let y=0;y<h;y+=3) ctx.fillRect(0,y,w,1);
+}
+SVL.loop(()=>{ const t=performance.now()/1000; thumbs.forEach(o=>thumb(o,t)); heroDraw(t); }).play();
+</script>
+</body>
+</html>

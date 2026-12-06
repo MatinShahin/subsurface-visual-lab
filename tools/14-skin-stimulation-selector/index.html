@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Skin and stimulation selector: Hawkins damage, Karakas–Tariq perforation skin, crushed zone, partial penetration, cone of depression and comparison of acidizing, re-perforation and hydraulic fracturing.">
+<title>Skin &amp; Stimulation Selector</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>
+  #stageWrap{height:470px}@media(max-width:900px){#stageWrap{height:360px}}
+  .bars{display:flex;flex-direction:column;gap:7px}
+  .bar{display:grid;grid-template-columns:150px 1fr 70px;gap:8px;align-items:center;font-size:12.5px;color:var(--ink-2)}
+  .bar .tr{position:relative;height:18px;background:rgba(122,162,255,.06);border-radius:6px;overflow:hidden}
+  .bar .f{position:absolute;top:0;bottom:0;border-radius:6px}
+  .bar b{font-family:var(--mono);color:var(--ink);text-align:right}
+  .opt{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+  .opt > div{border:1px solid var(--line);border-radius:12px;padding:10px;background:rgba(122,162,255,.05)}
+  .opt > div.best{border-color:rgba(47,208,138,.6);box-shadow:0 0 0 3px rgba(47,208,138,.12)}
+  .opt .t{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+  .opt .v{font-family:var(--mono);font-size:20px;font-weight:700}
+  .opt .s{font-size:12px;color:var(--ink-2)}
+</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Cone of depression</h2><div id="trSeg"></div></div>
+      <div class="bd" style="padding-bottom:6px"><div class="legend"><span><i style="background:linear-gradient(90deg,#7c3aed,#19d3f5)"></i>pressure (low → high)</span><span><i style="background:#ff5d6c"></i>extra Δp from skin</span><span><i style="background:#8a5a2b"></i>damaged zone</span><span><i style="background:#f59e0b"></i>perforation tunnels</span></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Pressure funnel around a well with skin"></canvas></div>
+      <div class="bd"><div class="opt" id="opt"></div></div>
+      <div class="bd" style="padding-top:0"><div class="ctl" style="margin:0"><label><span>Treatment progress</span><b id="pLbl">—</b></label></div>
+        <div class="transport"><button class="btn primary" id="bPlay">▶ Run treatment</button><button class="btn" id="bPause">❚❚ Pause</button><button class="btn" id="bReset">↺ Reset</button><span class="note" id="trNote">Pick Acid, Re-perf or Frac above, then run it and watch the skin pressure drop disappear.</span></div></div>
+    </div>
+    
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Skin breakdown</h2><span class="chip" id="st">—</span></div><div class="bd"><div class="bars" id="bars"></div><div id="kpis" style="margin-top:12px"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card"><div class="hd"><h2>Pressure vs radius</h2></div><div class="bd"><div id="chP" style="height:240px"></div></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Skin components</summary>
+      <code class="eq">Damage (Hawkins, 1956):  s_d = (k/k_s − 1)·ln(r_s/r_w)</code>
+      <code class="eq">Perforation (Karakas &amp; Tariq, 1991):  s_p = s_H + s_V + s_wb ;  s_H = ln(r_w / r′_w(θ)),  s_V = 10^a·h_D^(b−1)·r_pD^b,  s_wb = c₁·e^(c₂·r_wD)</code>
+      <code class="eq">Crushed zone (McLeod, 1983):  s_c = (k/k_c − k/k_s)·ln(r_c/r_p) / (L_p·n_spf)</code>
+      <code class="eq">Partial penetration (Brons &amp; Marting):  s_pp = (1/b − 1)·[ln(h_D) − G(b)],  G(b) = 2.948 − 7.363b + 11.45b² − 4.675b³</code>
+      <code class="eq">Fracture:  r′_w ≈ x_f/(2 + π/F_CD),  s_f = ln(r_w/r′_w)        q = k·h·Δp / {141.2·μ·B·[ln(r_e/r_w) − 0.75 + s]}</code>
+      <p>When perforations end inside the damaged zone, the damage and perforation skins combine as (k/k_s − 1)·ln(r_s/r_w) + (k/k_s)·s_p. When they extend beyond it, the damage is largely bypassed (Karakas &amp; Tariq).</p>
+      <p class="note">Steady-state, single-phase radial flow with no turbulence (D·q) skin. Treatment outcomes are idealised: acid removes damage (s_d → −0.5), re-perforation uses deep-penetrating 12 spf at 60° phasing, and the fracture uses the x_f and F_CD inputs.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Skin & Stimulation Selector", sub: "Damage · perforation · crushed zone · partial penetration — and which treatment pays back most", domain: "Oil & Gas · Stimulation", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Reservoir");
+P.k=SVL.slider(g,{label:"Permeability k",min:0.1,max:1000,step:0.1,value:40,unit:"mD",dec:1,onInput:calc});
+P.h=SVL.slider(g,{label:"Net pay h",min:5,max:300,step:5,value:50,unit:"ft",dec:0,onInput:calc});
+P.kv=SVL.slider(g,{label:"k_v / k_h",min:0.01,max:1,step:0.01,value:0.2,dec:2,onInput:calc});
+P.dp=SVL.slider(g,{label:"Drawdown p̄ − p_wf",min:100,max:3000,step:25,value:800,unit:"psi",dec:0,onInput:calc});
+P.mu=SVL.slider(g,{label:"Oil viscosity",min:0.2,max:50,step:0.1,value:1.5,unit:"cP",dec:1,onInput:calc});
+g=grp("Damage");
+P.ks=SVL.slider(g,{label:"Damaged k_s / k",min:0.02,max:1,step:0.01,value:0.2,dec:2,onInput:calc});
+P.rs=SVL.slider(g,{label:"Damage radius r_s",min:0.4,max:5,step:0.05,value:1.2,unit:"ft",dec:2,onInput:calc});
+g=grp("Perforations");
+P.spf=SVL.slider(g,{label:"Shot density",min:1,max:12,step:1,value:4,unit:"spf",dec:0,onInput:calc});
+P.lp=SVL.slider(g,{label:"Penetration L_p",min:2,max:48,step:1,value:8,unit:"in",dec:0,onInput:calc});
+P.rp=SVL.slider(g,{label:"Tunnel radius r_p",min:0.1,max:0.6,step:0.01,value:0.2,unit:"in",dec:2,onInput:calc});
+const phw=SVL.el("div",{class:"ctl"},"<label><span>Phasing</span></label>"); g.appendChild(phw);
+P.ph=SVL.seg(phw,{options:["0","180","120","90","60","45"].map(v=>({value:v,label:v+"°"})),value:"90",onChange:calc});
+P.kc=SVL.slider(g,{label:"Crushed-zone k_c / k",min:0.05,max:1,step:0.05,value:0.3,dec:2,onInput:calc});
+P.pp=SVL.slider(g,{label:"Completed interval / h",min:0.1,max:1,step:0.05,value:1,dec:2,onInput:calc});
+g=grp("Hydraulic-fracture option");
+P.xf=SVL.slider(g,{label:"Propped half-length x_f",min:30,max:800,step:10,value:200,unit:"ft",dec:0,onInput:calc});
+P.fcd=SVL.slider(g,{label:"F_CD",min:0.3,max:50,step:0.1,value:5,dec:1,onInput:calc});
+
+const KT={"0":[0.25,-2.091,0.0453,5.1313,1.8672,0.16,2.675],"180":[0.5,-2.025,0.0943,3.0373,1.8115,0.026,4.532],"120":[0.648,-2.018,0.0634,1.6136,1.777,0.0066,5.32],"90":[0.726,-1.905,0.1038,1.5674,1.6935,0.0019,6.155],"60":[0.813,-1.898,0.1023,1.3654,1.649,0.0003,7.509],"45":[0.86,-1.788,0.2398,1.1915,1.6392,0.000046,8.791]};
+const rw=0.354, re=1000;
+function perfSkin(spf,lpIn,rpIn,ph,rwEff){ const lp=lpIn/12, rp=rpIn/12, c=KT[ph], hp=1/spf, rwx=rwEff||rw;
+  const rwp = ph==="0" ? lp/4 : c[0]*(rwx+lp); const sH=Math.log(rwx/rwp);
+  const ani=Math.sqrt(1/P.kv.get()); const hD=hp/lp*ani, rpD=rp/(2*hp)*(1+Math.sqrt(P.kv.get()));
+  const a=c[1]*Math.log10(rpD)+c[2], b=c[3]*rpD+c[4]; const sV=Math.pow(10,a)*Math.pow(hD,b-1)*Math.pow(rpD,b);
+  const rwD=rwx/(lp+rwx); const sWB=c[5]*Math.exp(c[6]*rwD); return {sH,sV,sWB,sp:sH+sV+sWB}; }
+function skins(o){ // o: {ks,rs,spf,lp,rp,ph,kc,pp}
+  const k=1, ks=o.ks, rs=Math.max(o.rs,rw*1.01), ld=rs-rw, lpft=o.lp/12;
+  let p, sd, sComb;
+  if(lpft<ld){ p=perfSkin(o.spf,o.lp,o.rp,o.ph); sd=(k/ks-1)*Math.log(rs/rw); sComb=sd+(k/ks)*p.sp; }
+  else { const lpEff=(lpft-(1-ks)*ld)*12, rwE=rw+(1-ks)*ld; p=perfSkin(o.spf,lpEff,o.rp,o.ph,rwE); sd=0; sComb=p.sp; }
+  const rc=o.rp/12+0.5/12; const sc=(1/o.kc-(lpft<ld?1/ks:1))*Math.log(rc/(o.rp/12))/(lpft*o.spf);
+  const b=o.pp, hD=P.h.get()/rw*Math.sqrt(1/P.kv.get()); const G=2.948-7.363*b+11.45*b*b-4.675*b**3; const spp=b<0.999?(1/b-1)*(Math.log(hD)-G):0;
+  return {sd, perf:sComb-sd, sc:Math.max(0,sc), spp:Math.max(0,spp), total:sComb+Math.max(0,sc)+Math.max(0,spp), p};
+}
+function rate(s){ return P.k.get()*P.h.get()*P.dp.get()/(141.2*P.mu.get()*1.2*(Math.log(re/rw)-0.75+s)); }
+let view="now", R=null, treat=1, treating=false;
+SVL.seg(SVL.$("#trSeg"),{options:[{value:"now",label:"Current"},{value:"acid",label:"Acid"},{value:"reperf",label:"Re-perf"},{value:"frac",label:"Frac"}],value:"now",onChange:v=>{view=v; if(!treating) treat=1; calc(); if(typeof pUI==="function") pUI();}});
+function calc(){
+  const base={ks:P.ks.get(),rs:P.rs.get(),spf:P.spf.get(),lp:P.lp.get(),rp:P.rp.get(),ph:P.ph.get(),kc:P.kc.get(),pp:P.pp.get()};
+  const cur=skins(base);
+  const acid=skins(Object.assign({},base,{ks:1})); acid.sd=-0.5; acid.total=acid.perf+acid.sc*0.3+acid.spp-0.5;
+  const rep=skins(Object.assign({},base,{spf:12,lp:Math.max(36,base.lp),ph:"60",kc:Math.max(base.kc,0.5)}));
+  const rwp=P.xf.get()/(2+Math.PI/P.fcd.get()); const sf=Math.log(rw/rwp)+ (base.pp<0.999?0.3*cur.spp:0);
+  const opts=[{id:"now",n:"Current",s:cur.total},{id:"acid",n:"Matrix acid",s:acid.total},{id:"reperf",n:"Re-perforate (deep, 12 spf)",s:rep.total},{id:"frac",n:"Hydraulic fracture",s:sf}];
+  const q0=rate(cur.total); opts.forEach(o=>{o.q=rate(o.s); o.pr=o.q/q0;});
+  const best=opts.slice(1).reduce((a,b)=>b.q>a.q?b:a);
+  SVL.$("#opt").innerHTML=opts.map(o=>`<div class="${o.id===best.id?"best":""}"><div class="t">${o.n}</div><div class="v ${o.id===best.id?"grad-text":""}">${SVL.fmt(o.q,0)}<span class="s"> bbl/d</span></div><div class="s">skin ${SVL.fmt(o.s,2)} · ×${SVL.fmt(o.pr,2)}${o.id===best.id?" · best":""}</div></div>`).join("");
+  let sel=opts.find(o=>o.id===view);
+  if(view!=="now" && treat<1){ const s_=cur.total+(sel.s-cur.total)*treat; sel=Object.assign({},sel,{s:s_,q:rate(s_)}); }
+  const comp=[["Damage s_d",cur.sd,"#8a5a2b"],["Perforation (combined)",cur.perf,"#f59e0b"],["  · horizontal s_H",cur.p.sH,"#cf800a"],["  · vertical s_V",cur.p.sV,"#cf800a"],["  · wellbore s_wb",cur.p.sWB,"#cf800a"],["Crushed zone s_c",cur.sc,"#e0559a"],["Partial penetration",cur.spp,"#9575e8"],["TOTAL",cur.total,"#19d3f5"]];
+  const mx=Math.max(1,...comp.map(c=>Math.abs(c[1])));
+  SVL.$("#bars").innerHTML=comp.map(c=>`<div class="bar"><span>${c[0]}</span><div class="tr"><div class="f" style="background:${c[2]};${c[1]>=0?`left:20%;width:${80*c[1]/mx}%`:`right:80%;width:${20*Math.min(1,-c[1]/mx*4)}%`}"></div></div><b>${SVL.fmt(c[1],2)}</b></div>`).join("");
+  const st=SVL.$("#st"); st.textContent="total skin "+SVL.fmt(cur.total,1); st.className="chip "+(cur.total>5?"bad":cur.total>1?"warn":"good");
+  const k=P.k.get(), h=P.h.get();
+  const dps=141.2*q0*P.mu.get()*1.2*cur.total/(k*h);
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Rate now",v:SVL.fmt(q0,0),u:"bbl/d"},
+    {k:"Δp from skin",v:SVL.fmt(dps,0),u:"psi",cls:dps>P.dp.get()*0.3?"bad":""},
+    {k:"Flow efficiency",v:SVL.fmt(100*(1-dps/P.dp.get()),0),u:"%"},
+    {k:"Damage ratio (PR ideal)",v:SVL.fmt(rate(0)/q0,2),u:"×"}]);
+  // pressure profile (current vs selected)
+  const prof=(s,q)=>{ const pts=[]; for(let e=Math.log10(rw);e<=Math.log10(re)+1e-9;e+=0.04){ const r=Math.pow(10,e); const dp=141.2*q*P.mu.get()*1.2/(k*h)*Math.log(re/r); pts.push([e, -dp]); } const skinDp=141.2*q*P.mu.get()*1.2*s/(k*h); pts[0][1]-=skinDp; return pts; };
+  const pr0=prof(cur.total,q0), prS=prof(sel.s,sel.q);
+  chP.set({series:[{name:"current",color:"#cf800a",width:2.5,data:pr0},...(view!=="now"?[{name:sel.n,color:"#13a6c4",width:2.5,data:prS}]:[])],xFmt:v=>SVL.fmt(Math.pow(10,v),v<0?2:0),xMin:Math.log10(rw),xMax:Math.log10(re),yFmt:v=>SVL.fmt(v,0)});
+  R={cur,sel,q0,base,dps,opts,k,h};
+}
+const chP=SVL.Chart(SVL.$("#chP"),{xLabel:"radius [ft] (log)",yLabel:"p − p̄ [psi]",file:"pressure-radius"});
+/* ---------- drawing: 3-D funnel + top-view perforation inset ---------- */
+const cv=SVL.$("#stage"); const stg=SVL.canvas(cv,draw); let tt=0;
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!R) return;
+  const s=R.sel.s, q=R.sel.q, k=R.k, hh=R.h, mu=P.mu.get();
+  const cx=w*0.58, cy=h*0.28, Rx=Math.min(w*0.4,360), Ry=Rx*0.28;
+  const drawdown=P.dp.get(); const depth=h*0.55;
+  const pAt=r=>{ const dp=141.2*q*mu*1.2/(k*hh)*Math.log(re/Math.max(r,rw)); return dp; };
+  const skinDp=141.2*q*mu*1.2*Math.max(s,-3)/(k*hh);
+  const total=Math.max(drawdown,1);
+  const rEff = s<0 ? rw*Math.exp(-s) : rw;
+  const raw=r=> pAt(Math.max(r,rEff)) + (s>0 && r<=P.rs.get()*1.0001 ? skinDp*(1-Math.log(Math.max(r,rw)/rw)/Math.log(Math.max(P.rs.get(),rw*1.01)/rw)) : 0);
+  const zmax=raw(rw*1.5)||1; const zOf=r=> raw(r)/zmax*depth;
+  // rings from outside in (log spaced)
+  const N=46; for(let i=N;i>=0;i--){ const e=Math.log10(rw*1.5)+(Math.log10(re)-Math.log10(rw*1.5))*i/N; const r=Math.pow(10,e); const u=(e-Math.log10(rw))/(Math.log10(re)-Math.log10(rw));
+    const rx=Rx*Math.pow(u,0.9), ry=Ry*Math.pow(u,0.9); const z=zOf(r); const pn=1-z/depth;
+    const c1=[124,58,237], c2=[25,211,245]; const c=c1.map((v,j)=>Math.round(v+(c2[j]-v)*pn));
+    ctx.strokeStyle=`rgba(${c.join(",")},${0.35+0.5*(1-u)})`; ctx.lineWidth=1.3; ctx.beginPath(); ctx.ellipse(cx,cy+z,Math.max(1,rx),Math.max(0.5,ry),0,0,7); ctx.stroke();
+    if(r<=P.rs.get() && R.base.ks<0.999 && view!=="acid" && view!=="frac"){ ctx.strokeStyle="rgba(138,90,43,.45)"; ctx.stroke(); } }
+  // skin cliff highlight
+  if(skinDp>0 && view!=="frac"){ SVL.glow(ctx,"#ff5d6c",12); ctx.strokeStyle="#ff5d6c"; ctx.lineWidth=2.5; const z0=zOf(P.rs.get()), z1=zOf(rw*1.5); const u0=(Math.log10(P.rs.get())-Math.log10(rw))/(Math.log10(re)-Math.log10(rw));
+    ctx.beginPath(); ctx.moveTo(cx+Rx*Math.pow(u0,0.9),cy+z0); ctx.lineTo(cx+3,cy+z1); ctx.stroke(); SVL.noGlow(ctx);
+    SVL.label(ctx,"skin Δp "+SVL.fmt(skinDp,0)+" psi",cx+Rx*Math.pow(u0,0.9)+10,cy+(z0+z1)/2,{size:12,bold:true,serif:true,bg:"rgba(255,93,108,.25)",border:true,borderColor:"#ff5d6c"}); }
+  // fracture wings for frac view
+  if(view==="frac"){ const L=Rx*Math.pow((Math.log10(P.xf.get())-Math.log10(rw))/(Math.log10(re)-Math.log10(rw)),0.9); SVL.glow(ctx,"#f59e0b",14); ctx.strokeStyle="#f59e0b"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(cx-L,cy+zOf(P.xf.get())); ctx.lineTo(cx,cy+zOf(rw*1.5)); ctx.lineTo(cx+L,cy+zOf(P.xf.get())); ctx.stroke(); SVL.noGlow(ctx); }
+  // well
+  ctx.fillStyle="#cbd5f0"; ctx.fillRect(cx-3,8,6,cy+zOf(rw*1.5)-8);
+  SVL.label(ctx,"p̄ at r_e",cx+Rx-10,cy-Ry-10,{align:"right",size:11,color:"#a9b5d6"});
+  SVL.label(ctx,"p_wf",cx+10,cy+zOf(rw*1.5)+6,{size:11,bold:true,serif:true});
+  SVL.label(ctx,R.sel.n+" · "+SVL.fmt(R.sel.q,0)+" bbl/d",14,18,{size:12,bold:true,serif:true,bg:"rgba(11,18,38,.8)",border:true});
+  // inset: top view of perforations
+  const iw=Math.min(190,w*0.32), ix=12, iy=h-iw-12, icx=ix+iw/2, icy=iy+iw/2, sc=iw/2/Math.max(P.rs.get()+0.4,(P.lp.get()/12+rw)*1.2);
+  ctx.fillStyle="rgba(8,13,28,.92)"; SVL.rrect(ctx,ix,iy,iw,iw,12); ctx.fill(); ctx.strokeStyle="rgba(160,190,255,.4)"; ctx.lineWidth=1; SVL.rrect(ctx,ix,iy,iw,iw,12); ctx.stroke();
+  ctx.save(); SVL.rrect(ctx,ix,iy,iw,iw,12); ctx.clip();
+  if(view!=="acid" && view!=="frac" && R.base.ks<0.999){ ctx.fillStyle="rgba(138,90,43,.55)"; ctx.beginPath(); ctx.arc(icx,icy,P.rs.get()*sc,0,7); ctx.fill(); }
+  const ph=+(view==="reperf"?"60":P.ph.get()), n= ph===0?1: Math.round(360/ph), lpx=(view==="reperf"?Math.max(36,P.lp.get()):P.lp.get())/12*sc;
+  SVL.glow(ctx,"#f59e0b",8); ctx.strokeStyle="#f59e0b"; ctx.lineWidth=Math.max(2,P.rp.get()/12*sc*2);
+  for(let i=0;i<n;i++){ const a=i*ph*Math.PI/180+tt*0.1; ctx.beginPath(); ctx.moveTo(icx+Math.cos(a)*rw*sc,icy+Math.sin(a)*rw*sc); ctx.lineTo(icx+Math.cos(a)*(rw*sc+lpx),icy+Math.sin(a)*(rw*sc+lpx)); ctx.stroke(); }
+  SVL.noGlow(ctx);
+  if(view==="frac"){ ctx.strokeStyle="#f59e0b"; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(ix,icy); ctx.lineTo(ix+iw,icy); ctx.stroke(); }
+  ctx.fillStyle="#0b1226"; ctx.strokeStyle="#9fb3e8"; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(icx,icy,rw*sc,0,7); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  SVL.label(ctx,"TOP VIEW · "+(ph===0?"0":ph)+"° phasing",ix+8,iy+12,{size:9.5,bold:true,serif:true,color:"#a9b5d6"});
+}
+SVL.loop(dt=>{ tt+=dt; stg.redraw(); }).play();
+/* ---------- run the treatment ---------- */
+function pUI(){ SVL.$("#pLbl").textContent= view==="now" ? "—" : SVL.fmt(100*treat,0)+" %"; }
+SVL.$("#bPlay").onclick=()=>{ if(view==="now"){ const b=document.querySelector('#trSeg [data-v="acid"]'); if(b) b.click(); } if(treat>=1) treat=0; treating=true; };
+SVL.$("#bPause").onclick=()=>{ treating=false; };
+SVL.$("#bReset").onclick=()=>{ treating=false; treat=0; calc(); pUI(); };
+let acc14=0;
+SVL.loop(dt=>{ if(!treating) return; treat=Math.min(1,treat+dt/5); acc14+=dt; if(acc14>0.06||treat>=1){ acc14=0; calc(); pUI(); } if(treat>=1){ treating=false; SVL.$("#bPlay").classList.remove("running"); SVL.$("#trNote").innerHTML="<b>"+R.sel.n+" complete:</b> skin "+SVL.fmt(R.cur.total,1)+" → "+SVL.fmt(R.sel.s,1)+", rate ×"+SVL.fmt(R.sel.q/R.q0,2)+"."; } }).play();
+calc(); pUI();
+</script>
+</body>
+</html>

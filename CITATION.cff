@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use Subsurface Visual Lab in teaching, research or publications, please cite it as below."
+title: "Subsurface Visual Lab: open-source visual simulators for oil and gas, CO2 storage, hydrogen storage and geothermal energy"
+abstract: "Sixteen interactive, browser-based simulators that animate subsurface processes (hydraulic fracturing, matrix acidizing, artificial lift, drilling, well logging, seismic acquisition, waterflooding, CO2 plumes, hydrogen salt caverns and geothermal doublets), each driven by published engineering models and validated against reference solutions."
+type: software
+authors:
+  - family-names: Shahin
+    given-names: Matin
+    affiliation: "Geoenergy Engineering Research Lab"
+version: "1.1.0"
+date-released: "2026-12-05"
+license: MIT
+repository-code: "https://github.com/MatinShahin/subsurface-visual-lab"
+url: "https://MatinShahin.github.io/subsurface-visual-lab/"
+keywords:
+  - petroleum engineering
+  - hydraulic fracturing
+  - artificial lift
+  - carbon capture and storage
+  - hydrogen storage
+  - geothermal energy
+  - seismic
+  - well logging
+  - scientific visualization
+  - engineering education

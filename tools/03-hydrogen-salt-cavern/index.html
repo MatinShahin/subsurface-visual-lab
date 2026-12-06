@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Underground hydrogen storage in a salt cavern: real-gas inventory, cycling thermodynamics, operating envelope and energy capacity vs natural gas.">
+<title>Hydrogen Salt-Cavern Storage</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:560px} @media(max-width:900px){#stageWrap{height:460px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Salt cavern</h2><div id="gasSeg"></div></div>
+      <div class="bd" style="padding-bottom:6px"><div class="legend">
+        <span><i style="background:linear-gradient(90deg,#3b82f6,#18223f,#f5783c)"></i>gas temperature (cold → hot)</span>
+        <span><i style="background:#1d4ed8"></i>brine sump</span><span><i style="background:#2a3047"></i>rock salt</span>
+        <span class="note">molecule speed scales with temperature and molar mass</span></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Animated salt cavern"></canvas></div>
+      <div class="bd">
+        <div class="ctl" style="margin:0"><label><span>Simulation time</span><b id="tLbl">day 0</b></label><input type="range" id="tSl" min="0" max="1000" value="0" style="width:100%"></div>
+        <div class="transport sticky" style="margin-top:8px">
+          <button class="btn primary" id="bPlay">▶ Play</button><button class="btn" id="bPause">❚❚ Pause</button><div id="spdSeg"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card"><div class="hd"><h2>Operating history</h2></div><div class="bd">
+      <div id="chP" style="height:220px"></div><div style="height:10px"></div>
+      <div id="chT" style="height:200px"></div><div style="height:10px"></div>
+      <div id="chM" style="height:200px"></div></div></div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Now</h2><span class="chip" id="mode">—</span></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card"><div class="hd"><h2>Same cavern, different gas</h2></div><div class="bd"><div id="cmp"></div>
+      <p class="note">Hydrogen stores roughly a quarter of the energy that natural gas does in the same cavern: its volumetric energy density is low even though its gravimetric heating value is high.</p></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Real-gas inventory</summary>
+      <p>Pressure follows from mass, cavern volume and temperature with the explicit Peng–Robinson form, so non-ideal behaviour is included. For H₂, Z &gt; 1 at storage conditions; for CH₄, Z &lt; 1.</p>
+      <code class="eq">p = R·T/(v − b) − a·α(T)/(v² + 2bv − b²),   v = M·V_cav / m</code>
+      <p>The operating envelope is set as fractions of the lithostatic stress at the casing shoe (σ_v ≈ 22.6 kPa/m × depth). Cushion gas is the inventory at p_min and rock temperature; working gas is the difference to p_max.</p></details>
+    <details class="theory"><summary>Thermodynamics of cycling</summary>
+      <p>The lumped energy balance of the gas, with wall heat exchange to the salt (Crotogino et al.; Böttcher et al. 2017), is:</p>
+      <code class="eq">m·c_v·dT/dt = ṁ_in (c_p·T_in − c_v·T) − ṁ_out (c_p − c_v)·T + hA·(T_rock − T)</code>
+      <p>Fast withdrawal cools the gas (expansion work), and injection heats it (compression plus hot inlet gas). Pressure must stay inside the envelope, so the controller curtails demand at the limits and reports the unmet energy. The model does not include salt creep (convergence), brine-sump evaporation, mixing of gas impurities or microbial H₂ consumption; these matter for real designs.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Hydrogen Salt-Cavern Storage", sub: "Real-gas inventory · operating envelope · cycling thermodynamics · energy capacity", domain: "Hydrogen storage", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let gas="H2";
+SVL.seg(SVL.$("#gasSeg"),{options:[{value:"H2",label:"H₂"},{value:"CH4",label:"CH₄"}],value:"H2",onChange:v=>{gas=v;recompute();}});
+let g=grp("Cavern");
+P.depth=SVL.slider(g,{label:"Casing-shoe depth",min:500,max:1800,step:10,value:1000,unit:"m",dec:0,onInput:recompute});
+P.V=SVL.slider(g,{label:"Cavern volume",min:100,max:1000,step:10,value:500,unit:"×10³ m³",dec:0,onInput:recompute});
+P.pmax=SVL.slider(g,{label:"p_max / σ_v",min:0.6,max:0.9,step:0.01,value:0.8,dec:2,onInput:recompute});
+P.pmin=SVL.slider(g,{label:"p_min / σ_v",min:0.2,max:0.5,step:0.01,value:0.3,dec:2,onInput:recompute});
+P.gT=SVL.slider(g,{label:"Geothermal gradient",min:20,max:40,step:1,value:30,unit:"°C/km",dec:0,onInput:recompute});
+g=grp("Operation");
+const sw=SVL.el("div",{class:"ctl"},"<label><span>Demand pattern</span></label>"); g.appendChild(sw);
+let sched="seasonal";
+SVL.seg(sw,{options:[{value:"seasonal",label:"Seasonal"},{value:"weekly",label:"Wind-firming"},{value:"daily",label:"Daily"}],value:"seasonal",onChange:v=>{sched=v;P.rate.set({seasonal:1,weekly:6,daily:12}[v]);recompute();}});
+P.rate=SVL.slider(g,{label:"Max rate (% of working gas per day)",min:1,max:25,step:0.5,value:1,unit:"%/d",dec:1,onInput:recompute});
+P.Tin=SVL.slider(g,{label:"Injection temperature",min:20,max:80,step:1,value:40,unit:"°C",dec:0,onInput:recompute});
+P.hA=SVL.slider(g,{label:"Wall heat-transfer coefficient h",min:1,max:40,step:1,value:12,unit:"W/m²K",dec:0,onInput:recompute});
+
+const Rg=8.314462618, GAS={H2:{cp:14304,cv:10183,LHV:33.33,col:"#22d3ee"},CH4:{cp:2226,cv:1708,LHV:13.9,col:"#f5b53d"}};
+function prP(comp,T,rho){ const c=SVL.components[comp]; const k=0.37464+1.54226*c.w-0.26992*c.w*c.w; const al=(1+k*(1-Math.sqrt(T/c.Tc)))**2; const a=0.45724*Rg*Rg*c.Tc*c.Tc/c.Pc*al, b=0.0778*Rg*c.Tc/c.Pc; const v=c.M/rho; return Rg*T/(v-b) - a/(v*v+2*b*v-b*b); }
+function rhoAt(comp,T,p){ return SVL.PR(comp,T,p).rho; }
+function env(comp){
+  const d=P.depth.get(), sv=22.6e3*d, V=P.V.get()*1e3, Tr=288.15+P.gT.get()*d/1000;
+  const pmax=P.pmax.get()*sv, pmin=P.pmin.get()*sv;
+  const mmax=rhoAt(comp,Tr,pmax)*V, mmin=rhoAt(comp,Tr,pmin)*V;
+  return {d,sv,V,Tr,pmax,pmin,mmax,mmin,work:mmax-mmin,E:(mmax-mmin)*GAS[comp].LHV/1e6, Zmax:SVL.PR(comp,Tr,pmax).Z};
+}
+function demand(t){ // days -> [-1,1], + = inject
+  if(sched==="seasonal") return Math.sin(2*Math.PI*t/365)*0.9 + 0.1*Math.sin(2*Math.PI*t/7);
+  if(sched==="daily") return Math.sin(2*Math.PI*t)*0.95;
+  // wind-firming: smoothed pseudo-random weather systems
+  let s=0; [[3.1,0.5,1.3],[5.7,0.35,0.2],[1.7,0.3,2.1],[11,0.25,0.7]].forEach(([per,amp,ph])=>s+=amp*Math.sin(2*Math.PI*t/per+ph)); return SVL.clamp(s,-1,1);
+}
+let R=null, idx=0, spd=1;
+function recompute(){
+  const e=env(gas), G=GAS[gas];
+  const days = sched==="seasonal"?730: sched==="weekly"?90: 14;
+  const dt = sched==="daily"? 600 : 3600; // s
+  const n=Math.round(days*86400/dt);
+  const A=4.84*Math.pow(e.V,2/3)*1.8, hA=P.hA.get()*A, mdotMax=P.rate.get()/100*e.work/86400, Tin=273.15+P.Tin.get();
+  let m = sched==="seasonal"? e.mmin+0.05*e.work : e.mmin+0.5*e.work, T=e.Tr;
+  const out=[]; let unmet=0, served=0, cyc=0;
+  const every=Math.max(1,Math.floor(n/1500));
+  for(let i=0;i<=n;i++){
+    const t=i*dt/86400, d=demand(t);
+    let p=prP(gas,T,m/e.V);
+    let md=d*mdotMax;
+    if(md>0 && p>=e.pmax) md=0;
+    if(md<0 && p<=e.pmin) md=0;
+    unmet += Math.abs(d*mdotMax-md)*dt; served+=Math.abs(md)*dt;
+    const min=Math.max(md,0), mout=Math.max(-md,0);
+    const dT = (min*(G.cp*Tin - G.cv*T) - mout*(G.cp-G.cv)*T + hA*(e.Tr-T))/(m*G.cv);
+    T += dT*dt; m += md*dt; p=prP(gas,T,m/e.V);
+    if(i%every===0) out.push({t,p,T,m,md,d,Z:p*(e.V/(m/SVL.components[gas].M))/(Rg*T)});
+  }
+  R={e,out,days,unmet,served,mdotMax};
+  const MPa=v=>v/1e6;
+  chP.set({series:[{name:"cavern pressure",color:SVL.COLORS[0],data:out.map(o=>[o.t,MPa(o.p)])}],hlines:[{y:MPa(e.pmax),label:"p_max",color:"#ff5d6c"},{y:MPa(e.pmin),label:"p_min (cushion)",color:"#f5b53d"}],xMax:days,xMin:0});
+  chT.set({series:[{name:"gas temperature",color:SVL.COLORS[1],data:out.map(o=>[o.t,o.T-273.15])}],hlines:[{y:e.Tr-273.15,label:"rock temperature",dash:[3,3]}],xMax:days,xMin:0});
+  chM.set({series:[{name:"working-gas inventory",type:"area",color:SVL.COLORS[2],data:out.map(o=>[o.t,(o.m-e.mmin)/1000])}],hlines:[{y:e.work/1000,label:"design working gas",dash:[3,3]}],xMax:days,xMin:0,yMin:Math.min(0,...out.map(o=>(o.m-e.mmin)/1000))});
+  // compare table
+  const rows=["H2","CH4"].map(c=>{const x=env(c);return {c,x};});
+  SVL.$("#cmp").innerHTML=`<table class="data"><tr><th></th><th>H₂</th><th>CH₄</th></tr>
+   <tr><td style="text-align:left">Z at p_max</td>${rows.map(r=>`<td>${SVL.fmt(r.x.Zmax,3)}</td>`).join("")}</tr>
+   <tr><td style="text-align:left">Working gas</td>${rows.map(r=>`<td>${SVL.fmt(r.x.work/1000,0)} t</td>`).join("")}</tr>
+   <tr><td style="text-align:left">Cushion gas</td>${rows.map(r=>`<td>${SVL.fmt(r.x.mmin/1000,0)} t</td>`).join("")}</tr>
+   <tr><td style="text-align:left">Energy (LHV)</td>${rows.map(r=>`<td><b>${SVL.fmt(r.x.E,1)} GWh</b></td>`).join("")}</tr>
+   <tr><td style="text-align:left">Ratio</td><td>${SVL.fmt(rows[0].x.E/rows[1].x.E*100,0)} %</td><td>100 %</td></tr></table>`;
+  SVL.$("#tSl").max=out.length-1; setIdx(Math.min(idx,out.length-1));
+}
+const chP=SVL.Chart(SVL.$("#chP"),{xLabel:"time [days]",yLabel:"pressure [MPa]",file:"cavern-pressure"});
+const chT=SVL.Chart(SVL.$("#chT"),{xLabel:"time [days]",yLabel:"temperature [°C]",file:"cavern-temperature"});
+const chM=SVL.Chart(SVL.$("#chM"),{xLabel:"time [days]",yLabel:"working gas [t]",file:"inventory"});
+function setIdx(i){ idx=Math.round(SVL.clamp(i,0,R.out.length-1)); SVL.$("#tSl").value=idx; const o=R.out[idx]; SVL.$("#tLbl").textContent="day "+SVL.fmt(o.t,1);
+  const v=[{x:o.t,label:"now",color:"#e8eeff",dash:[2,2]}]; chP.set({vlines:v}); chT.set({vlines:v}); chM.set({vlines:v}); kp(); }
+function kp(){ const o=R.out[idx], e=R.e, G=GAS[gas];
+  const m=SVL.$("#mode"); const st=o.md>R.mdotMax*0.02?"Injecting":o.md<-R.mdotMax*0.02?"Withdrawing":"Idle"; const curtailed=Math.abs(o.d*R.mdotMax-o.md)>R.mdotMax*0.05;
+  m.textContent=st+(curtailed?" · curtailed":""); m.className="chip "+(curtailed?"bad":st==="Idle"?"":"good");
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Pressure",v:SVL.fmt(o.p/1e6,1),u:"MPa",cls:o.p>e.pmax*0.995||o.p<e.pmin*1.005?"warn":""},
+    {k:"Gas temperature",v:SVL.fmt(o.T-273.15,1),u:"°C"},
+    {k:"Z factor",v:SVL.fmt(o.Z,3)},
+    {k:"Flow rate",v:SVL.fmt(o.md*86.4,1),u:"t/d"},
+    {k:"Stored energy",v:SVL.fmt(Math.max(0,(o.m-e.mmin)*G.LHV/1e6),1),u:"GWh"},
+    {k:"Fill level",v:SVL.fmt(Math.max(0,100*(o.m-e.mmin)/e.work),0),u:"%"},
+    {k:"Working gas",v:SVL.fmt(e.work/1000,0),u:"t"},
+    {k:"Cushion gas",v:SVL.fmt(e.mmin/1000,0),u:"t"},
+    {k:"Unmet demand",v:SVL.fmt(100*R.unmet/(R.unmet+R.served||1),1),u:"%",cls:R.unmet/(R.unmet+R.served||1)>0.1?"bad":"good"},
+    {k:"p_max · p_min",v:SVL.fmt(e.pmax/1e6,1)+" · "+SVL.fmt(e.pmin/1e6,1),u:"MPa"}]);
+}
+SVL.$("#tSl").addEventListener("input",e=>setIdx(+e.target.value));
+SVL.seg(SVL.$("#spdSeg"),{options:[{value:"1",label:"×1"},{value:"4",label:"×4"},{value:"16",label:"×16"}],value:"1",onChange:v=>spd=+v});
+let acc=0; const loop=SVL.loop(dt=>{ acc+=dt*spd*25; if(acc>=1){ const k=Math.floor(acc); acc-=k; let ni=idx+k; if(ni>=R.out.length) ni=0; setIdx(ni);} });
+SVL.$("#bPlay").onclick=()=>loop.play(); SVL.$("#bPause").onclick=()=>loop.pause();
+
+/* ---------------- cavern drawing ---------------- */
+const cv=SVL.$("#stage"); const rnd=SVL.rng(5); const mol=[]; for(let i=0;i<220;i++) mol.push({x:rnd(),y:rnd(),vx:rnd()-0.5,vy:rnd()-0.5});
+function cavShape(cx,top,H,W){ // pear-shaped cavern path points
+  const pts=[]; for(let i=0;i<=60;i++){ const s=i/60, y=top+s*H; const r=W*(0.35+0.65*Math.sin(Math.PI*Math.pow(s,0.85)))*(1+0.06*Math.sin(s*23)); pts.push([cx+r,y]); }
+  for(let i=60;i>=0;i--){ const s=i/60, y=top+s*H; const r=W*(0.35+0.65*Math.sin(Math.PI*Math.pow(s,0.85)))*(1+0.06*Math.sin(s*19+1)); pts.push([cx-r,y]); }
+  return pts;
+}
+function tempColor(dT){ // dT relative to rock, [-25,25]
+  const u=SVL.clamp(dT/25,-1,1); const c0=[24,34,64], c1=u<0?[59,130,246]:[245,120,60], a=Math.abs(u);
+  return `rgb(${c0.map((v,i)=>Math.round(v+(c1[i]-v)*a)).join(",")})`;
+}
+const stg=SVL.canvas(cv,draw);
+function draw(st){
+  if(!R) return; const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); const o=R.out[idx], e=R.e;
+  // strata
+  ctx.fillStyle="#0d2436"; ctx.fillRect(0,0,w,40);
+  ctx.fillStyle="#141b30"; ctx.fillRect(0,40,w,h*0.3); SVL.speckle(ctx,0,40,w,h*0.3,"rgba(160,180,230,.10)",0.003,2);
+  SVL.label(ctx,"overburden",10,56,{size:11,color:"#f0c987"});
+  // salt dome
+  ctx.fillStyle="#2a3047"; ctx.beginPath(); ctx.moveTo(w*0.08,h); ctx.bezierCurveTo(w*0.12,h*0.35,w*0.88,h*0.35,w*0.92,h); ctx.fill();
+  ctx.strokeStyle="rgba(200,210,255,.10)"; ctx.lineWidth=1; for(let y=h*0.42;y<h;y+=9){ ctx.beginPath(); ctx.moveTo(0,y); for(let x=0;x<=w;x+=20) ctx.lineTo(x,y+Math.sin(x*0.03+y)*2); ctx.stroke(); }
+  ctx.fillStyle="rgba(42,48,71,.75)"; ctx.beginPath(); ctx.moveTo(w*0.08,h); ctx.bezierCurveTo(w*0.12,h*0.35,w*0.88,h*0.35,w*0.92,h); ctx.fill();
+  SVL.label(ctx,"rock salt",w*0.3,h*0.5,{align:"center",size:12,color:"#c8cfe8",bold:true,serif:true});
+  // cavern
+  const cx=w*0.5, top=h*0.52, H=h*0.42, W=Math.min(w*0.17, H*0.33);
+  const pts=cavShape(cx,top,H,W);
+  ctx.save(); ctx.beginPath(); pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.closePath();
+  ctx.fillStyle=tempColor(o.T-e.Tr); SVL.glow(ctx,o.T>e.Tr?"#f5783c":"#3b82f6",26); ctx.fill(); SVL.noGlow(ctx); ctx.strokeStyle="#9fb3e8"; ctx.lineWidth=2; ctx.stroke(); ctx.clip();
+  // molecules
+  const fill=SVL.clamp((o.m-e.mmin*0.6)/(e.mmax-e.mmin*0.6),0.05,1);
+  const nm=Math.floor(60+160*fill);
+  ctx.fillStyle=gas==="H2"?"#bff4ff":"#ffd27a";
+  for(let i=0;i<nm;i++){ const p=mol[i]; ctx.beginPath(); ctx.arc(cx-W+p.x*2*W, top+p.y*H, gas==="H2"?1.6:2.6, 0,7); ctx.fill(); }
+  // brine sump
+  ctx.fillStyle="#1d4ed8"; ctx.fillRect(cx-W,top+H*0.93,2*W,H*0.1);
+  ctx.restore();
+  // well
+  const wx=cx; ctx.fillStyle="#3a4766"; ctx.fillRect(wx-5,30,10,top-30+8); ctx.fillStyle="#10203f"; ctx.fillRect(wx-2.5,30,5,top-30+8);
+  // flow arrows
+  const f=o.md/R.mdotMax; if(Math.abs(f)>0.02){ ctx.fillStyle=f>0?"#f08a3c":"#19d3f5"; const ph=(performance.now()/1000*Math.abs(f)*80)%40; for(let y=60+ (f>0?ph:40-ph); y<top; y+=40){ ctx.beginPath(); if(f>0){ctx.moveTo(wx,y+7);ctx.lineTo(wx-6,y-3);ctx.lineTo(wx+6,y-3);} else {ctx.moveTo(wx,y-7);ctx.lineTo(wx-6,y+3);ctx.lineTo(wx+6,y+3);} ctx.fill(); } }
+  // surface facilities
+  const bx=(x,label,on)=>{ const gg=ctx.createLinearGradient(x-48,0,x+48,0); gg.addColorStop(0,"#19d3f5"); gg.addColorStop(1,"#7c3aed"); ctx.fillStyle=on?gg:"rgba(11,18,38,.9)"; if(on) SVL.glow(ctx,"#19d3f5",14); SVL.rrect(ctx,x-50,6,100,26,8); ctx.fill(); SVL.noGlow(ctx); ctx.strokeStyle="rgba(160,190,255,.5)"; ctx.lineWidth=1; SVL.rrect(ctx,x-50,6,100,26,8); ctx.stroke(); SVL.label(ctx,label,x,19,{align:"center",size:10.5,bold:true,serif:true,color:on?"#0b1226":"#a9b5d6"}); };
+  bx(wx-150,gas==="H2"?"ELECTROLYSER":"GAS GRID",o.md>0); bx(wx,"COMPRESSOR",o.md>0); bx(wx+150,gas==="H2"?"TURBINE / FC":"GAS GRID",o.md<0);
+  ctx.strokeStyle="#e8eeff"; ctx.beginPath(); ctx.moveTo(wx-102,19); ctx.lineTo(wx-48,19); ctx.moveTo(wx+48,19); ctx.lineTo(wx+102,19); ctx.stroke();
+  // depth labels
+  SVL.label(ctx,"casing shoe "+SVL.fmt(e.d,0)+" m",cx+W+14,top,{size:12});
+  SVL.label(ctx,SVL.fmt(e.V/1e3,0)+"×10³ m³",cx+W+14,top+H*0.5,{size:12});
+  SVL.label(ctx,"brine sump",cx+W*0.5+14,top+H*0.97,{size:11,color:"#bcd2ff"});
+  // pressure gauge
+  const gx=w-90, gy=h*0.62, gr=58;
+  ctx.fillStyle="#0b1226"; ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(gx,gy,gr,0,7); ctx.fill(); ctx.stroke();
+  const a0=Math.PI*0.75, a1=Math.PI*2.25, pTop=e.pmax*1.15, A=p=>a0+(a1-a0)*SVL.clamp(p/pTop,0,1);
+  ctx.lineWidth=8; ctx.strokeStyle="rgba(47,208,138,.6)"; ctx.beginPath(); ctx.arc(gx,gy,gr-10,A(e.pmin),A(e.pmax)); ctx.stroke();
+  ctx.strokeStyle="rgba(255,93,108,.6)"; ctx.beginPath(); ctx.arc(gx,gy,gr-10,A(e.pmax),a1); ctx.stroke();
+  ctx.strokeStyle="rgba(245,181,61,.6)"; ctx.beginPath(); ctx.arc(gx,gy,gr-10,a0,A(e.pmin)); ctx.stroke();
+  ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2.5; ctx.beginPath(); ctx.moveTo(gx,gy); ctx.lineTo(gx+Math.cos(A(o.p))*(gr-14),gy+Math.sin(A(o.p))*(gr-14)); ctx.stroke();
+  SVL.label(ctx,SVL.fmt(o.p/1e6,1)+" MPa",gx,gy+26,{align:"center",bold:true,size:13});
+  SVL.label(ctx,"CAVERN PRESSURE",gx,gy+gr+12,{align:"center",size:10,serif:true,bold:true});
+  // fill bar
+  const fx=24, fy=h*0.5, fh=h*0.4, fr=SVL.clamp((o.m-e.mmin)/e.work,0,1);
+  ctx.fillStyle="#0b1226"; ctx.fillRect(fx,fy,22,fh); ctx.fillStyle=GAS[gas].col; ctx.fillRect(fx,fy+fh*(1-fr),22,fh*fr); ctx.strokeStyle="#e8eeff"; ctx.lineWidth=1.5; ctx.strokeRect(fx,fy,22,fh);
+  SVL.label(ctx,"working gas",fx,fy-12,{size:11,bold:true}); SVL.label(ctx,SVL.fmt(100*fr,0)+" %",fx+28,fy+fh*(1-fr),{size:12,bold:true});
+}
+function moveMol(dt){ if(!R) return; const o=R.out[idx]; const sp=Math.sqrt(o.T/(SVL.components[gas].M*1000))*0.05; mol.forEach(p=>{ p.x+=p.vx*sp*dt; p.y+=p.vy*sp*dt; if(p.x<0||p.x>1){p.vx*=-1;p.x=SVL.clamp(p.x,0,1);} if(p.y<0.05||p.y>0.92){p.vy*=-1;p.y=SVL.clamp(p.y,0.05,0.92);} }); }
+SVL.loop(dt=>{moveMol(dt);stg.redraw();}).play();
+recompute(); setIdx(0);
+</script>
+</body>
+</html>

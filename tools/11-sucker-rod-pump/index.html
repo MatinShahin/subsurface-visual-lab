@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Sucker-rod (beam) pump simulator: animated pumping unit, valves and plunger, surface and pump dynamometer cards, fluid pound and gas interference, loads and production.">
+<title>Sucker-Rod Pump</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:560px}@media(max-width:900px){#stageWrap{height:440px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Beam pumping unit &amp; downhole pump</h2><span class="chip" id="st">—</span></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Animated beam pumping unit and downhole pump"></canvas></div>
+      <div class="bd"><div class="transport sticky"><button class="btn primary" id="bPlay">▶ Run</button><button class="btn" id="bPause">❚❚ Pause</button><span class="note">Animation speed</span><div id="spdSeg"></div><span class="note" id="vlv"></span></div></div>
+    </div>
+    
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Performance</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card"><div class="hd"><h2>Dynamometer cards</h2><span class="note">load vs position</span></div><div class="bd"><div id="chC" style="height:300px"></div>
+      <p class="note">The <b>surface card</b> is measured at the polished rod. The <b>pump card</b> is what the plunger feels. A full rectangle means a full pump. A downstroke load that drops late and sharply means fluid pound, and a gradual curved drop means gas interference.</p></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Loads and production (API RP 11L-style hand calculation)</summary>
+      <code class="eq">PD = 0.1166·S_p·N·d_p²  [bbl/d]       S_p = S − δ_r,   δ_r = F_o·L / (A_r·E)       F_o = (0.433·SG·L − PIP)·A_p</code>
+      <code class="eq">α = S·N²/70 500 (Mills)     PPRL = W_rf + F_o + α·W_r     MPRL = W_rf − α·W_r     W_rf = W_r·(1 − 0.128·SG)</code>
+      <code class="eq">CBE ≈ (PPRL + MPRL)/2      PT ≈ (PPRL − CBE)·S/2      PRHP = 2.53·10⁻⁶·S·N·(PPRL − MPRL)</code></details>
+    <details class="theory"><summary>Pump fillage and cards</summary>
+      <p>Inflow follows a straight-line PI. If the pump displaces more than the well can deliver at a pumped-off intake pressure, the barrel fills only partly: that is <b>fluid pound</b>. Free gas at the intake (GOR, solution gas and the gas-separator efficiency) occupies barrel volume: that is <b>gas interference</b>. Cards are built kinematically: the pump card from valve and fill logic, the surface card from the pump card plus buoyant rod weight, rod stretch lag and the Mills acceleration term.</p>
+      <p class="note">Not a wave-equation (Gibbs) solution. Real diagnostic cards include rod-string damping, stress waves and tapered strings, so use this for intuition and pattern recognition.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Sucker-Rod Pump", sub: "Beam unit kinematics · valves · dynamometer cards · fluid pound & gas interference", domain: "Oil & Gas · Artificial lift", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Surface unit");
+P.N=SVL.slider(g,{label:"Pumping speed N",min:3,max:15,step:0.5,value:8,unit:"SPM",dec:1,onInput:calc});
+P.S=SVL.slider(g,{label:"Stroke length S",min:36,max:192,step:2,value:100,unit:"in",dec:0,onInput:calc});
+g=grp("Downhole");
+P.L=SVL.slider(g,{label:"Pump depth L",min:1500,max:10000,step:100,value:5000,unit:"ft",dec:0,onInput:calc});
+const pw=SVL.el("div",{class:"ctl"},"<label><span>Plunger diameter</span></label>"); g.appendChild(pw);
+const DP=["1.25","1.5","1.75","2.0","2.25","2.75"]; P.dp=SVL.seg(pw,{options:DP.map(v=>({value:v,label:v+"″"})),value:"1.75",onChange:calc});
+const rw_=SVL.el("div",{class:"ctl"},"<label><span>Rod size (steel, single taper)</span></label>"); g.appendChild(rw_);
+const RODS={"0.75":{A:0.442,w:1.634},"0.875":{A:0.601,w:2.224},"1.0":{A:0.785,w:2.904}};
+P.rod=SVL.seg(rw_,{options:[{value:"0.75",label:"¾″"},{value:"0.875",label:"⅞″"},{value:"1.0",label:"1″"}],value:"0.875",onChange:calc});
+g=grp("Well inflow & fluid");
+P.pr=SVL.slider(g,{label:"Reservoir pressure",min:300,max:4000,step:25,value:1500,unit:"psi",dec:0,onInput:calc});
+P.J=SVL.slider(g,{label:"Productivity index",min:0.05,max:3,step:0.05,value:0.2,unit:"bbl/d/psi",dec:2,onInput:calc});
+P.sg=SVL.slider(g,{label:"Liquid specific gravity",min:0.8,max:1.15,step:0.01,value:1.0,dec:2,onInput:calc});
+P.gor=SVL.slider(g,{label:"Producing GOR",min:0,max:2000,step:10,value:200,unit:"scf/bbl",dec:0,onInput:calc});
+P.sep=SVL.slider(g,{label:"Downhole gas-separator efficiency",min:0,max:0.95,step:0.05,value:0.6,dec:2,onInput:calc});
+
+const E=30e6; let R=null, theta=0, spd=1;
+function calc(){
+  const N=P.N.get(), S=P.S.get(), L=P.L.get(), dp=+P.dp.get(), rod=RODS[P.rod.get()], sg=P.sg.get();
+  const Ap=Math.PI*dp*dp/4, grad=0.433*sg, perf=L+150;
+  const Wr=rod.w*L, Wrf=Wr*(1-0.128*sg);
+  // iterate operating point: PIP
+  let PIP=200, q=0, fill=1, gasFill=1, Sp=S, PD=0, Fo=0;
+  for(let it=0;it<40;it++){
+    Fo=Math.max(0,(grad*L-PIP))*Ap; const dr=Fo*L*12/(rod.A*E); Sp=Math.max(0.2*S,S-dr);
+    PD=0.1166*Sp*N*dp*dp*0.9; // 10 % slippage
+    // free gas at intake
+    const Rs=Math.min(P.gor.get(),0.18*PIP), Bg=15.3/Math.max(PIP,30)/5.615; // bbl/scf
+    const gasV=Math.max(0,P.gor.get()-Rs)*Bg*(1-P.sep.get()); // bbl gas per bbl liquid at intake
+    gasFill=1/(1+gasV);
+    const qMaxIn=P.J.get()*(P.pr.get()-(50+grad*(perf-L))); // pumped-off (PIP≈50 psi)
+    const cap=PD*gasFill;
+    if(cap>=qMaxIn){ q=Math.max(0,qMaxIn); fill=SVL.clamp(q/Math.max(cap,1e-6),0.05,1); PIP=50; }
+    else { q=cap; fill=1; const pwf=P.pr.get()-q/P.J.get(); PIP=Math.max(50,pwf-grad*(perf-L)); }
+  }
+  const alpha=S*N*N/70500;
+  const PPRL=Wrf+Fo+alpha*Wr, MPRL=Math.max(0,Wrf-alpha*Wr), CBE=(PPRL+MPRL)/2, PT=(PPRL-CBE)*S/2/1000;
+  const PRHP=2.53e-6*S*N*(PPRL-MPRL), HHP=7.36e-6*q*(L-PIP/grad)*sg;
+  const fluidAbove=PIP/grad;
+  const pound = fill<0.98; const gasInt = gasFill<0.9;
+  // cards
+  const dr=Fo*L*12/(rod.A*E);
+  const pump=[], surf=[]; const nf=pound? fill : 1, gf=gasFill;
+  const loadPump=(th)=>{ const up=th<Math.PI; const u=up? th/Math.PI : (th-Math.PI)/Math.PI; // 0..1 within half
+    if(up){ // plunger rises; with gas, load builds gradually (gas expansion)
+      const xp=u*Sp; const build= gasInt? Math.min(1, u/Math.max(0.02,(1-gf)*0.9)) : 1; return [xp, Fo*Math.pow(build,0.6)]; }
+    const xp=(1-u)*Sp; const hit=Math.min(nf,gf)*Sp; // plunger meets liquid at xp=hit
+    if(xp>hit){ if(gasInt && !pound) { const z=(Sp-xp)/(Sp-hit+1e-6); return [xp, Fo*(1-Math.pow(z,1.8))]; } return [xp,Fo]; }
+    return [xp, 0]; };
+  for(let i=0;i<=200;i++){ const th=2*Math.PI*i/200; const lp=loadPump(th); pump.push([lp[0], lp[1]]);
+    const x=S/2*(1-Math.cos(th)); const up=th<Math.PI;
+    let stretch = up ? Math.min(1, x/Math.max(dr,1e-3)) : 1; const fl = up ? Fo*stretch*(lp[1]/Math.max(Fo,1)>0.01? lp[1]/Math.max(Fo,1):stretch) : lp[1];
+    const dyn=alpha*Wr*Math.cos(th) + 0.04*Wr*Math.sin(6*th)*Math.exp(-((th%Math.PI)/1.2));
+    surf.push([x, Wrf+fl+dyn]); }
+  R={N,S,L,dp,Sp,PD,q,fill,gasFill,PIP,Fo,Wr,Wrf,PPRL,MPRL,CBE,PT,PRHP,HHP,fluidAbove,pound,gasInt,pump,surf,loadPump,alpha,dr};
+  chC.set({series:[{name:"surface card",color:"#13a6c4",width:2.5,data:surf},{name:"pump card",color:"#cf800a",width:2.5,data:pump}],xMin:0,xMax:S*1.02,yMin:Math.min(0,...surf.map(p=>p[1]))*1.1,legend:true});
+  const st=SVL.$("#st"); if(pound){st.textContent="Fluid pound · fill "+SVL.fmt(100*fill,0)+"%";st.className="chip bad";} else if(gasInt){st.textContent="Gas interference";st.className="chip warn";} else {st.textContent="Full pump";st.className="chip good";}
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Production",v:SVL.fmt(q,0),u:"bbl/d",cls:"good"},
+    {k:"Pump displacement",v:SVL.fmt(PD,0),u:"bbl/d"},
+    {k:"Pump fillage",v:SVL.fmt(100*Math.min(fill,gasFill),0),u:"%",cls:Math.min(fill,gasFill)<0.85?"bad":""},
+    {k:"Plunger stroke",v:SVL.fmt(Sp,1),u:"in"},
+    {k:"Rod stretch",v:SVL.fmt(dr,1),u:"in"},
+    {k:"Intake pressure",v:SVL.fmt(PIP,0),u:"psi"},
+    {k:"Fluid over pump",v:SVL.fmt(fluidAbove,0),u:"ft",cls:fluidAbove<150?"warn":""},
+    {k:"Peak PRL",v:SVL.fmt(PPRL/1000,1),u:"klb"},
+    {k:"Min PRL",v:SVL.fmt(MPRL/1000,1),u:"klb",cls:MPRL<=0?"bad":""},
+    {k:"Peak torque",v:SVL.fmt(PT,0),u:"k in-lb"},
+    {k:"PR horsepower",v:SVL.fmt(PRHP,1),u:"hp"},
+    {k:"Lift efficiency",v:SVL.fmt(100*HHP/Math.max(PRHP,1e-6),0),u:"%"}]);
+}
+const chC=SVL.Chart(SVL.$("#chC"),{xLabel:"position [in]",yLabel:"load [lb]",file:"dynamometer-cards"});
+SVL.seg(SVL.$("#spdSeg"),{options:[{value:"0.5",label:"½×"},{value:"1",label:"1×"},{value:"2",label:"2×"}],value:"1",onChange:v=>spd=+v});
+let running=false; const rb=()=>{ SVL.$("#bPlay").textContent=running?"● Pumping…":"▶ Run"; SVL.$("#bPause").disabled=!running; }; SVL.$("#bPlay").onclick=()=>{running=true;rb();}; SVL.$("#bPause").onclick=()=>{running=false;rb();}; rb();
+let chartT=0;
+function cardIdx(th){ const i=Math.round(th/(2*Math.PI)*200); return isFinite(i)? ((i%201)+201)%201 : 0; }
+/* ---------- drawing ---------- */
+const cv=SVL.$("#stage"); const stg=SVL.canvas(cv,draw);
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!R) return; const G=SVL.GEO;
+  const ground=h*0.42, wx=w*0.3;
+  ctx.fillStyle="#0a1a2e"; ctx.fillRect(0,0,w,ground); for(let i=0;i<4;i++){ ctx.fillStyle=G.over[i]; ctx.fillRect(0,ground+(h-ground)*i/4,w,(h-ground)/4+1); }
+  ctx.fillStyle=G.ground; ctx.fillRect(0,ground-6,w,6);
+  // kinematics
+  const th=theta, x=R.S/2*(1-Math.cos(th)), xf=x/R.S; // 0 bottom..1 top
+  // pumping unit geometry
+  const postX=wx+150, postTop=ground-170, beamL=150, beamR=110;
+  const ang=(xf-0.5)*0.42; // beam angle
+  const hx=postX-Math.cos(ang)*beamL, hy=postTop-Math.sin(ang)*beamL*-1; // horsehead end goes up when xf↑
+  const hyy=postTop+Math.sin(ang)*-beamL; const tx=postX+Math.cos(ang)*beamR, ty=postTop+Math.sin(ang)*beamR;
+  // samson post
+  ctx.strokeStyle=G.steel; ctx.lineWidth=6; ctx.beginPath(); ctx.moveTo(postX-30,ground-6); ctx.lineTo(postX,postTop); ctx.lineTo(postX+30,ground-6); ctx.stroke();
+  // crank & counterweight
+  const cx_=postX+beamR+10, cy_=ground-55, cr=38, ca=-th+Math.PI/2;
+  const px=cx_+Math.cos(ca)*cr, py=cy_+Math.sin(ca)*cr;
+  ctx.fillStyle="#3a4766"; ctx.fillRect(cx_-24,cy_-8,48,ground-cy_+2);
+  ctx.strokeStyle="#9fb3e8"; ctx.lineWidth=7; ctx.beginPath(); ctx.moveTo(cx_,cy_); ctx.lineTo(px,py); ctx.stroke();
+  ctx.fillStyle="#7c3aed"; SVL.glow(ctx,"#7c3aed",10); ctx.beginPath(); ctx.arc(cx_-Math.cos(ca)*22,cy_-Math.sin(ca)*22,18,0,7); ctx.fill(); SVL.noGlow(ctx);
+  // beam
+  ctx.strokeStyle="#cbd5f0"; ctx.lineWidth=9; ctx.beginPath(); ctx.moveTo(hx,hyy); ctx.lineTo(tx,ty); ctx.stroke();
+  // pitman
+  ctx.strokeStyle="#9fb3e8"; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(tx,ty); ctx.lineTo(px,py); ctx.stroke();
+  // horsehead
+  ctx.fillStyle="#19d3f5"; SVL.glow(ctx,"#19d3f5",12); ctx.beginPath(); ctx.arc(hx,hyy,24,Math.PI*0.5,Math.PI*1.5); ctx.fill(); SVL.noGlow(ctx);
+  // bridle + polished rod
+  const prTop=hyy+24; const wellX=postX-beamL-24; ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(wellX,hyy-24); ctx.lineTo(wellX,prTop); ctx.stroke();
+  ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(wellX,prTop); ctx.lineTo(wellX,ground+4); ctx.stroke();
+  ctx.fillStyle=G.steel; ctx.fillRect(wellX-14,ground-26,28,22);
+  SVL.label(ctx,"polished rod "+SVL.fmt(x,0)+" in",wellX-20,ground-40,{align:"right",size:11,color:"#a9b5d6"});
+  // well bore cut-away
+  const wTop=ground, wBot=h-16; ctx.fillStyle="#0b1226"; ctx.fillRect(wellX-14,wTop,28,wBot-wTop);
+  ctx.strokeStyle=G.steel; ctx.lineWidth=2; ctx.strokeRect(wellX-14,wTop,28,wBot-wTop); ctx.strokeRect(wellX-7,wTop,14,wBot-wTop);
+  // fluid level in annulus
+  const lvl = wTop+(wBot-wTop)*SVL.clamp(1-R.fluidAbove/R.L,0.05,0.98);
+  ctx.fillStyle="rgba(138,90,43,.75)"; ctx.fillRect(wellX-13,lvl,5,wBot-lvl); ctx.fillRect(wellX+8,lvl,5,wBot-lvl);
+  SVL.label(ctx,"fluid level",wellX-18,lvl,{align:"right",size:10,color:"#f0c987"});
+  ctx.strokeStyle="#cbd5f0"; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(wellX,wTop); ctx.lineTo(wellX,wBot-20); ctx.stroke();
+  // ===== pump zoom (right side) =====
+  const zx=w*0.66, zw=Math.min(150,w*0.22), zt=ground+16, zh=h-ground-30;
+  ctx.strokeStyle="rgba(160,190,255,.35)"; ctx.setLineDash([3,4]); ctx.beginPath(); ctx.moveTo(wellX+14,wBot-24); ctx.lineTo(zx-zw/2,zt); ctx.moveTo(wellX+14,wBot-4); ctx.lineTo(zx-zw/2,zt+zh); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle="rgba(8,13,28,.9)"; SVL.rrect(ctx,zx-zw/2-14,zt-6,zw+28,zh+12,12); ctx.fill();
+  SVL.label(ctx,"PUMP @ "+SVL.fmt(R.L,0)+" ft",zx,zt+6,{align:"center",size:10,bold:true,serif:true,color:"#19d3f5"});
+  const bT=zt+22, bB=zt+zh-30, bx0=zx-zw/2+16, bx1=zx+zw/2-16; // barrel
+  ctx.strokeStyle=G.steel; ctx.lineWidth=3; ctx.strokeRect(bx0,bT,bx1-bx0,bB-bT);
+  const lp=R.loadPump(th); const xp=lp[0]/Math.max(R.Sp,1); const plTop=bB-30-(bB-bT-80)*xp, plH=40; const up=th<Math.PI;
+  // liquid in barrel below plunger
+  const fillFrac = up ? Math.min(R.fill,R.gasFill) : Math.min(R.fill,R.gasFill);
+  const chamberTop=plTop+plH, chamberH=bB-chamberTop; const liqH=chamberH*Math.min(1, up? fillFrac*1 : fillFrac + (1-fillFrac)*(1-xp));
+  ctx.fillStyle="rgba(138,90,43,.85)"; ctx.fillRect(bx0+2,bB-liqH,bx1-bx0-4,liqH);
+  if(R.gasInt||R.pound){ ctx.fillStyle="rgba(233,246,255,.25)"; ctx.fillRect(bx0+2,chamberTop,bx1-bx0-4,Math.max(0,chamberH-liqH)); }
+  // fluid above plunger
+  ctx.fillStyle="rgba(138,90,43,.6)"; ctx.fillRect(bx0+2,bT,bx1-bx0-4,plTop-bT);
+  // plunger
+  ctx.fillStyle="#cbd5f0"; ctx.fillRect(bx0+4,plTop,bx1-bx0-8,plH); ctx.fillStyle="#7b8db8"; ctx.fillRect(zx-2,bT-10,4,plTop-bT+10);
+  // valves: traveling (in plunger) & standing (bottom)
+  const tvOpen = !up && (lp[1]<R.Fo*0.5); const svOpen = up && lp[1]>R.Fo*0.5;
+  const ball=(x,y,open,lab)=>{ ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(x-12,y); ctx.lineTo(x-5,y); ctx.moveTo(x+5,y); ctx.lineTo(x+12,y); ctx.stroke(); ctx.fillStyle=open?"#25d38a":"#ff5d6c"; SVL.glow(ctx,ctx.fillStyle,10); ctx.beginPath(); ctx.arc(x,y-(open?9:4),5,0,7); ctx.fill(); SVL.noGlow(ctx); SVL.label(ctx,lab+(open?" open":" closed"),bx1+6,y-4,{size:9.5,color:open?"#9ff0c8":"#ffc9cf"}); };
+  ball(zx,plTop+plH-4,tvOpen,"TV"); ball(zx,bB+2,svOpen,"SV");
+  SVL.label(ctx,up?"UPSTROKE ↑":"DOWNSTROKE ↓",zx,zt+zh-8,{align:"center",size:11,bold:true,serif:true,color:up?"#19d3f5":"#a78bfa"});
+  SVL.$("#vlv").textContent=(up?"Upstroke: standing valve lifts, fluid load on plunger":"Downstroke: traveling valve opens, load transfers to tubing");
+  // reservoir inflow at bottom
+  ctx.fillStyle="#4a3a22"; ctx.fillRect(0,h-14,w,14);
+  // load gauge
+  const ld=R.surf[cardIdx(th)][1];
+  SVL.label(ctx,"PRL "+SVL.fmt(ld/1000,1)+" klb",postX-40,postTop-36,{size:12,bold:true,serif:true,bg:"rgba(19,166,196,.28)",border:true});
+}
+SVL.loop(dt=>{ if(running && R){ theta=(theta+dt*2*Math.PI*R.N/60*spd*1.5)%(2*Math.PI); if(!isFinite(theta)) theta=0; chartT+=dt; if(chartT>0.08){ chartT=0; const i=cardIdx(theta); chC.set({points:[{x:R.surf[i][0],y:R.surf[i][1],color:"#ffffff",r:5},{x:R.pump[i][0],y:R.pump[i][1],color:"#ffffff",r:5}]}); } } stg.redraw(); }).play();
+calc();
+</script>
+</body>
+</html>

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Educational animation of seismic acquisition and processing: vibroseis or air-gun source, wavefronts, reflections, geophones, the shot gather, NMO correction, stacking and roll-along to build a stacked section.">
+<title>How Seismic Acquisition Works</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>
+  #stageWrap{height:780px}
+  .steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .steps span{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink-3)}
+  .steps span.on{border-color:var(--cyan);color:#bfefff;background:rgba(25,211,245,.1);box-shadow:0 0 14px rgba(25,211,245,.25)}
+  .steps span.done{color:var(--ink-2);border-color:rgba(47,208,138,.4)}
+  .storybar{display:flex;gap:12px;align-items:flex-start;margin-top:2px}
+  .storybar .chip{flex:none;margin-top:3px}
+  .story{font-size:14px;line-height:1.55;color:var(--ink-2);min-height:44px}
+  .story b{color:var(--ink)}
+  .svl-main.wide > aside.stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start}
+  @media(max-width:900px){#stageWrap{height:980px}}
+</style>
+</head>
+<body>
+<main class="svl-main wide">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>From a bang to an image of the subsurface</h2><div id="modeSeg"></div></div>
+      <div class="bd" style="padding-bottom:8px"><div class="steps" id="steps"><span>1 · Source fires</span><span>2 · Waves reflect</span><span>3 · Record shot gather</span><span>4 · NMO correction</span><span>5 · Stack</span><span>6 · Roll along → section</span></div><div class="storybar"><span class="chip" id="ph">—</span><div class="story" id="story"></div></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Animated seismic survey, shot gather and stacked section"></canvas></div>
+      <div class="bd"><div class="transport sticky"><button class="btn primary" id="bShot">▶ Fire one shot</button><button class="btn" id="bSurvey">⟳ Survey the whole line</button><button class="btn" id="bPause">❚❚ Pause</button><button class="btn" id="bReset">↺ Reset</button></div></div>
+    </div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    
+    <div class="card"><div class="hd"><h2>Survey numbers</h2></div><div class="bd"><div id="kpis"></div></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>The ideas behind the picture</h2></div><div class="bd">
+    <details class="theory" open><summary>Reflection and travel time</summary>
+      <p>At every boundary between rocks of different acoustic impedance (Z = velocity × density) part of the wave energy reflects: R = (Z₂ − Z₁)/(Z₂ + Z₁). A receiver at offset x from the source hears each reflector along a hyperbola:</p>
+      <code class="eq">t(x) = √( t₀² + x² / V_rms² )        V_rms² = Σ v_i²·Δt_i / Σ Δt_i     (Dix)</code></details>
+    <details class="theory"><summary>NMO, stacking and the section</summary>
+      <p><b>Normal-moveout (NMO) correction</b> removes the offset delay, so every trace looks as if source and receiver were at the same point and the hyperbolas become flat. <b>Stacking</b> sums the corrected traces: reflections add up coherently while random noise partly cancels, so signal-to-noise grows roughly as √(fold). Moving the whole spread along the line (<b>roll-along</b>) and repeating gives one stacked trace per position. Side by side, these traces form the <b>stacked section</b>, a time image of the layers (here showing an anticline, a classic trap).</p>
+      <p class="note">Educational simplifications: straight rays, a horizontal-layer hyperbola per midpoint, each shot's stack placed at its source position (a real survey sorts traces into common-midpoint gathers), and no multiples, ground roll, statics or migration.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "How Seismic Acquisition Works", sub: "Source · wavefronts · reflections · geophones · shot gather · NMO · stack · roll-along section", domain: "Geophysics · Seismic", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let mode="land";
+SVL.seg(SVL.$("#modeSeg"),{options:[{value:"land",label:"Land · vibroseis"},{value:"marine",label:"Marine · air gun"}],value:"land",onChange:v=>{mode=v;reset();}});
+let g=grp("Spread");
+P.nr=SVL.slider(g,{label:"Receivers (channels)",min:12,max:60,step:2,value:36,dec:0,onInput:reset});
+P.dx=SVL.slider(g,{label:"Receiver spacing",min:25,max:100,step:5,value:50,unit:"m",dec:0,onInput:reset});
+P.nshot=SVL.slider(g,{label:"Shots along the line",min:10,max:60,step:1,value:36,dec:0,onInput:reset});
+g=grp("Signal & geology");
+P.f=SVL.slider(g,{label:"Dominant frequency",min:10,max:60,step:1,value:28,unit:"Hz",dec:0,onInput:reset});
+P.noise=SVL.slider(g,{label:"Random noise",min:0,max:0.8,step:0.02,value:0.25,dec:2,onInput:reset});
+P.anti=SVL.slider(g,{label:"Anticline height",min:0,max:450,step:10,value:260,unit:"m",dec:0,onInput:reset});
+
+const LX=4800, ZMAX=2600, TMAX=2.4, DT=0.004, NS=Math.round(TMAX/DT);
+const VEL=[1900,2500,3100,3700,4400], RHO=VEL.map(v=>0.31*Math.pow(v,0.25));
+function interfaces(x){ const a=P.anti.get()*Math.exp(-(((x-LX*0.55)/900)**2)); const wd= mode==="marine"?300:0;
+  return [wd+380, wd+880-a*0.6, wd+1450-a, wd+2050-a*0.7]; }
+function layerVel(){ return mode==="marine"? [1500,...VEL.slice(1)] : VEL; }
+function t0At(x,k){ const z=interfaces(x), v=layerVel(); let t=0, zp=0, vt=0, num=0; for(let j=0;j<=k;j++){ const dt=2*(z[j]-zp)/v[j]; t+=dt; num+=v[j]*v[j]*dt; zp=z[j]; } return {t0:t, vrms:Math.sqrt(num/t)}; }
+function Rk(k){ const v=layerVel(); const z1=v[k]*RHO[k], z2=v[k+1]*RHO[k+1]; return (z2-z1)/(z2+z1); }
+function ricker(t){ const a=(Math.PI*P.f.get()*t)**2; return (1-2*a)*Math.exp(-a); }
+// survey state
+let shots=[], si=0, xs=0, phase="idle", tt=0, nmo=0, survey=false, paused=false, section=[];
+const STORY={
+ idle:"<b>Ready.</b> A seismic crew lays out a line of receivers (geophones on land, hydrophones in a towed streamer at sea). The source sits among them. Press <b>Fire one shot</b>, or survey the whole line.",
+ fire:"<b>1 · Source fires.</b> On land a vibroseis truck shakes a heavy plate against the ground with a controlled frequency sweep. At sea an air gun releases a bubble of compressed air. Either way, a pressure wave travels down into the earth.",
+ travel:"<b>2 · Waves travel and reflect.</b> The wavefront expands, and at each rock boundary part of the energy reflects back up while the rest continues down, bending as velocity changes. Deeper layers echo later.",
+ record:"<b>3 · Recording the shot gather.</b> Every receiver writes a trace (ground motion vs time). Because farther receivers have longer ray paths, each reflector appears as a hyperbola across the gather.",
+ nmo:"<b>4 · NMO correction.</b> Using the velocity of the rocks, the processor removes the extra travel time caused by offset. The hyperbolas flatten, as if every receiver were right at the source.",
+ stack:"<b>5 · Stack.</b> The flattened traces are summed into one. Reflections line up and add, while random noise partly cancels. This single, cleaner trace goes onto the section.",
+ roll:"<b>6 · Roll-along.</b> The source and spread move along the line and the process repeats. Trace by trace, the stacked section builds up: a picture of the layers in two-way time, here revealing an anticline."
+};
+const ORDER=["fire","travel","record","nmo","stack","roll"];
+function setPhase(p){ phase=p; tt=0; const i=ORDER.indexOf(p); SVL.$("#steps").querySelectorAll("span").forEach((s,k)=>{ s.className= i<0?"": k<i?"done":k===i?"on":""; }); SVL.$("#story").innerHTML=STORY[p]||STORY.idle; const ch=SVL.$("#ph"); ch.textContent=p==="idle"?"Ready":["Source","Propagation","Recording","NMO","Stack","Roll-along"][i]; ch.className="chip "+(p==="idle"?"":"good"); }
+function shotX(i){ const n=P.nshot.get(); return 600+(LX-1200)*i/(n-1); }
+function makeShot(x){ const nr=P.nr.get(), dx=P.dx.get(), rec=[];
+  for(let r=0;r<nr;r++){ const off = mode==="marine" ? -(150+r*dx) : (r-nr/2+0.5)*dx; const xr=x+off; if(xr<0||xr>LX) continue; const m=x+off/2; const ev=[];
+    for(let k=0;k<4;k++){ const o=t0At(m,k); ev.push({k,t0:t0At(x,k).t0,t:Math.sqrt(o.t0*o.t0+off*off/(o.vrms*o.vrms)),R:Rk(k),m}); } rec.push({off,xr,ev}); }
+  const rng=SVL.rng((x*13)|0); const noise=rec.map(()=>Float32Array.from({length:NS},()=> (rng()-0.5)*P.noise.get()*0.25));
+  return {x,rec,noise}; }
+function traceSample(e,t){ return e.R*ricker(t-e.t)*Math.min(3,0.9/Math.max(e.t,0.3)); }
+function reset(){ shots=[]; si=0; section=[]; xs=shotX(0); survey=false; paused=false; SVL.$("#bPause").textContent="❚❚ Pause"; setPhase("idle"); kp(); }
+function fire(){ xs=shotX(si); shots=[makeShot(xs)]; nmo=0; setPhase("fire"); }
+SVL.$("#bShot").onclick=()=>{ paused=false; survey=false; if(si>=P.nshot.get()){ si=0; section=[]; } fire(); };
+SVL.$("#bSurvey").onclick=()=>{ paused=false; survey=true; si=0; section=[]; fire(); };
+SVL.$("#bPause").onclick=()=>{ paused=!paused; SVL.$("#bPause").textContent=paused?"▶ Resume":"❚❚ Pause"; };
+SVL.$("#bReset").onclick=()=>reset();
+function stackTrace(sh){ const tr=new Float32Array(NS); sh.rec.forEach((r,ri)=>{ for(let i=0;i<NS;i++){ const t=i*DT; let v=sh.noise[ri][i]; r.ev.forEach(e=>{ v+=e.R*ricker(t-e.t0)*Math.min(3,0.9/Math.max(e.t0,0.3)); }); tr[i]+=v/sh.rec.length; } }); return tr; }
+function step(dt){
+  if(paused||phase==="idle") return; const fast=survey&&si>0; tt+=dt;
+  const dur={fire:fast?0.12:1.2,travel:fast?0.5:4.5,record:fast?0.08:1.2,nmo:fast?0.22:2.2,stack:fast?0.12:1.6,roll:fast?0.08:1.2};
+  if(tt>=dur[phase]){ const i=ORDER.indexOf(phase);
+    if(phase==="stack"){ section.push({x:xs,tr:stackTrace(shots[0])}); si++; kp(); if(survey && si<P.nshot.get()) { setPhase("roll"); } else { setPhase(si>=P.nshot.get()?"roll":"idle"); if(!survey) setPhase("idle"); } return; }
+    if(phase==="roll"){ if(survey && si<P.nshot.get()) fire(); else setPhase("idle"); return; }
+    setPhase(ORDER[i+1]); }
+  if(phase==="nmo") nmo=Math.min(1,tt/dur.nmo);
+  R.tAnim = phase==="travel"? TMAX*Math.min(1,tt/dur.travel) : (phase==="fire"?0:TMAX);
+}
+const R={tAnim:0};
+function kp(){ SVL.kpis(SVL.$("#kpis"),[{k:"Shots fired",v:si+" / "+P.nshot.get()},{k:"Channels",v:P.nr.get()},{k:"Spread length",v:SVL.fmt((P.nr.get()-1)*P.dx.get(),0),u:"m"},{k:"Stacking fold",v:P.nr.get()},{k:"S/N gain",v:"×"+SVL.fmt(Math.sqrt(P.nr.get()),1)},{k:"Record length",v:TMAX,u:"s"}]); }
+/* ---------- drawing ---------- */
+const cv=SVL.$("#stage"); const stg=SVL.canvas(cv,draw); let T=0;
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); const G=SVL.GEO;
+  const vertical=w<700;
+  const A={x:10,y:8,w:w-20,h:vertical?h*0.42:h*0.5};
+  const B=vertical?{x:10,y:h*0.44,w:w-20,h:h*0.27}:{x:10,y:h*0.52,w:(w-30)*0.42,h:h*0.47};
+  const C=vertical?{x:10,y:h*0.72,w:w-20,h:h*0.27}:{x:20+(w-30)*0.42,y:h*0.52,w:(w-30)*0.58,h:h*0.47};
+  // ===== A: earth model & survey =====
+  const surf=A.y+40, X=x=>A.x+x/LX*A.w, Z=z=>surf+z/ZMAX*(A.y+A.h-surf);
+  ctx.fillStyle=mode==="marine"?"#0a1a2e":"#0a1a2e"; ctx.fillRect(A.x,A.y,A.w,surf-A.y);
+  const cols=["#1a233d","#22284a","#2a2f52","#33355a","#3b3a5e"];
+  const nx=80; for(let k=4;k>=0;k--){ ctx.fillStyle=cols[k]; ctx.beginPath(); ctx.moveTo(A.x,A.y+A.h); for(let i=0;i<=nx;i++){ const x=LX*i/nx; const z= k===0?0: interfaces(x)[k-1]; ctx.lineTo(X(x),Z(z)); } ctx.lineTo(A.x+A.w,A.y+A.h); ctx.closePath(); ctx.fill(); }
+  if(mode==="marine"){ const gw=ctx.createLinearGradient(0,surf,0,Z(300)); gw.addColorStop(0,"#0f4c75"); gw.addColorStop(1,"#0b2a4a"); ctx.fillStyle=gw; ctx.fillRect(A.x,surf,A.w,Z(300)-surf); }
+  SVL.speckle(ctx,A.x,surf,A.w,A.y+A.h-surf,"rgba(220,230,255,.07)",0.004,5);
+  // interfaces with reflectivity colour
+  for(let k=0;k<4;k++){ ctx.strokeStyle=Rk(k)>0?"rgba(245,120,60,.7)":"rgba(59,130,246,.8)"; ctx.lineWidth=1.5; ctx.beginPath(); for(let i=0;i<=nx;i++){ const x=LX*i/nx; const y=Z(interfaces(x)[k]); i?ctx.lineTo(X(x),y):ctx.moveTo(X(x),y);} ctx.stroke(); }
+  layerVel().forEach((v,k)=>{ const zt= k===0?0: interfaces(200)[k-1], zb= k<4? interfaces(200)[k]: ZMAX; SVL.label(ctx,"V = "+v+" m/s",A.x+6,Z((zt+zb)/2),{size:10,color:"#a9b5d6"}); });
+  const sh=shots[0];
+  // receivers
+  if(sh){ sh.rec.forEach(r=>{ const lit = r.ev.some(e=>R.tAnim>=e.t && R.tAnim<e.t+0.08); const rx=X(r.xr), ry=mode==="marine"?Z(8):surf; ctx.fillStyle=lit?"#25d38a":"#9fb3e8"; if(lit) SVL.glow(ctx,"#25d38a",10); ctx.beginPath(); ctx.moveTo(rx,ry-6); ctx.lineTo(rx-3.5,ry); ctx.lineTo(rx+3.5,ry); ctx.fill(); SVL.noGlow(ctx); });
+    if(mode==="marine"){ ctx.strokeStyle="rgba(200,215,255,.5)"; ctx.beginPath(); ctx.moveTo(X(xs),Z(8)); ctx.lineTo(X(sh.rec[sh.rec.length-1].xr),Z(8)); ctx.stroke(); } }
+  // source
+  const sx=X(xs); if(mode==="land"){ ctx.fillStyle="#3a4766"; SVL.rrect(ctx,sx-26,surf-26,44,18,4); ctx.fill(); ctx.fillStyle="#1e3a6e"; SVL.rrect(ctx,sx+18,surf-22,14,14,3); ctx.fill(); const sh_=phase==="fire"?Math.sin(T*60)*1.5:0; ctx.fillStyle="#f5b53d"; ctx.fillRect(sx-10,surf-7+sh_,20,6); ctx.fillStyle="#0b1226"; [sx-18,sx+8,sx+26].forEach(x=>{ctx.beginPath();ctx.arc(x,surf-6,4,0,7);ctx.fill();}); SVL.label(ctx,"VIBROSEIS",sx,surf-34,{align:"center",size:9,bold:true,serif:true,color:"#ffe3ad"}); }
+  else { ctx.fillStyle="#3a4766"; ctx.beginPath(); ctx.moveTo(sx-10,surf-4); ctx.lineTo(sx+46,surf-4); ctx.lineTo(sx+38,surf+6); ctx.lineTo(sx-4,surf+6); ctx.fill(); ctx.fillRect(sx+10,surf-16,16,12); if(phase==="fire"){ ctx.fillStyle="rgba(233,246,255,.8)"; ctx.beginPath(); ctx.arc(sx,Z(10),4+tt*14,0,7); ctx.fill(); } SVL.label(ctx,"SURVEY VESSEL · AIR GUN",sx+18,surf-26,{align:"center",size:9,bold:true,serif:true,color:"#bff4ff"}); }
+  // wavefronts & rays during travel
+  const t=R.tAnim;
+  if(phase==="travel"||phase==="fire"){ const v=layerVel(), zf=interfaces(xs);
+    ctx.save(); ctx.beginPath(); ctx.rect(A.x,surf,A.w,A.y+A.h-surf); ctx.clip();
+    // downgoing front: layer by layer
+    let tAcc=0, zp=0; for(let k=0;k<5;k++){ const zb= k<4? zf[k]: ZMAX; const dtk=(zb-zp)/v[k]; const tin=t-tAcc; if(tin<=0) break; const rv=Math.min(tin,dtk+5)*v[k];
+      ctx.strokeStyle=`rgba(125,240,255,${0.85-0.12*k})`; ctx.lineWidth=2; SVL.glow(ctx,"#19d3f5",10); ctx.beginPath(); ctx.save(); ctx.beginPath(); ctx.rect(A.x,Z(zp),A.w,Z(zb)-Z(zp)); ctx.clip(); ctx.beginPath(); const rx_=X(xs+Math.min(LX,(tAcc*v[0]+rv)*1.1))-X(xs), ry_=Z(zp+rv)-Z(zp); ctx.ellipse(sx,Z(zp),Math.max(1,Math.abs(rx_)),Math.max(1,ry_),0,0,Math.PI); ctx.stroke(); ctx.restore(); SVL.noGlow(ctx);
+      tAcc+=dtk; zp=zb; }
+    // reflected ray paths with moving pulses (every 3rd receiver)
+    if(sh) sh.rec.forEach((r,ri)=>{ if(ri%3) return; r.ev.forEach(e=>{ if(t<e.t*0.02) return; const mx=X(e.m), my=Z(interfaces(e.m)[e.k]); const rx=X(r.xr), ry=mode==="marine"?Z(8):surf; const fr=t/e.t; ctx.strokeStyle=`rgba(${e.R>0?"245,120,60":"59,130,246"},.18)`; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(sx,surf); ctx.lineTo(mx,my); ctx.lineTo(rx,ry); ctx.stroke();
+      if(fr<1){ let px,py; if(fr<0.5){ px=sx+(mx-sx)*fr*2; py=surf+(my-surf)*fr*2; } else { px=mx+(rx-mx)*(fr-0.5)*2; py=my+(ry-my)*(fr-0.5)*2; } ctx.fillStyle=e.R>0?"#f5783c":"#60a5fa"; ctx.beginPath(); ctx.arc(px,py,2.4,0,7); ctx.fill(); } }); });
+    ctx.restore(); }
+  // section coverage marker
+  section.forEach(s=>{ ctx.fillStyle="rgba(37,211,138,.6)"; ctx.fillRect(X(s.x)-1,A.y+A.h-4,2,4); });
+  SVL.label(ctx,"distance along line (not to scale vertically)",A.x+A.w-6,A.y+A.h-12,{align:"right",size:9.5,color:"#7d8ab0"});
+  // ===== B: shot gather =====
+  panel(ctx,B,"SHOT GATHER · "+(nmo>0.01?(nmo<0.99?"applying NMO…":"NMO-corrected"):"raw")+(phase==="stack"?" → stacking":""));
+  if(sh){ const n=sh.rec.length, gx0=B.x+40, gx1=B.x+B.w-(phase==="stack"||phase==="roll"?70:12), gy0=B.y+30, gy1=B.y+B.h-12, TY=tm=>gy0+tm/TMAX*(gy1-gy0), dxp=(gx1-gx0)/n;
+    const tShow = phase==="fire"?0 : phase==="travel"? t : TMAX;
+    for(let ri=0;ri<n;ri++){ const r=sh.rec[ri], xc=gx0+(ri+0.5)*dxp, sc=dxp*1.6;
+      ctx.strokeStyle="rgba(232,238,255,.75)"; ctx.lineWidth=0.8; ctx.beginPath(); ctx.fillStyle="rgba(232,238,255,.55)";
+      for(let i=0;i<NS;i+=1){ const tm=i*DT; if(tm>tShow) break; let v=0; r.ev.forEach(e=>{ const te=e.t*(1-nmo)+e.t0*nmo; v+=e.R*ricker(tm-te)*Math.min(3,0.9/Math.max(te,0.3)); }); v=v*(1+2.2*tm)+sh.noise[ri][i]*0.6; const xx=xc+v*sc*3, y=TY(tm); i?ctx.lineTo(xx,y):ctx.moveTo(xx,y); if(v>0.02){ ctx.fillRect(xc,y,v*sc*3,1.4); } }
+      ctx.stroke(); }
+    if(phase==="travel"){ ctx.strokeStyle="#ff5d6c"; ctx.beginPath(); ctx.moveTo(gx0,TY(t)); ctx.lineTo(gx1,TY(t)); ctx.stroke(); SVL.label(ctx,"recording…",gx1-4,TY(t)-6,{align:"right",size:9.5,color:"#ffc9cf"}); }
+    // stacked trace
+    if(phase==="stack"||phase==="roll"){ const tr=stackTrace(sh); const xc=B.x+B.w-38, fr=phase==="stack"?Math.min(1,tt/1.2):1; ctx.strokeStyle="#19d3f5"; ctx.lineWidth=1.6; SVL.glow(ctx,"#19d3f5",8); ctx.beginPath(); for(let i=0;i<NS*fr;i++){ const xx=xc+tr[i]*90, y=TY(i*DT); i?ctx.lineTo(xx,y):ctx.moveTo(xx,y);} ctx.stroke(); SVL.noGlow(ctx); SVL.label(ctx,"Σ stack",xc,gy0-8,{align:"center",size:10,bold:true,serif:true,color:"#19d3f5"}); }
+    axisT(ctx,B.x+4,gy0,gy1); SVL.label(ctx,"offset →",(gx0+gx1)/2,B.y+B.h-2,{align:"center",size:9.5,color:"#7d8ab0"}); }
+  else SVL.label(ctx,"Fire a shot to record a gather",B.x+B.w/2,B.y+B.h/2,{align:"center",size:12,color:"#7d8ab0"});
+  // ===== C: stacked section =====
+  panel(ctx,C,"STACKED SECTION · "+section.length+" / "+P.nshot.get()+" traces");
+  const cx0=C.x+40, cx1=C.x+C.w-12, cy0=C.y+30, cy1=C.y+C.h-12, CY=tm=>cy0+tm/TMAX*(cy1-cy0), CX=x=>cx0+x/LX*(cx1-cx0);
+  const tw=(cx1-cx0)/P.nshot.get()*1.02;
+  const gain=i=>1+2.2*i*DT;
+  section.forEach(s=>{ const xc=CX(s.x); for(let i=0;i<NS;i+=2){ const v=s.tr[i]*gain(i); const u=SVL.clamp(v*7,-1,1); ctx.fillStyle=u>=0?`rgba(245,120,60,${u})`:`rgba(37,99,235,${-u})`; ctx.fillRect(xc-tw/2,CY(i*DT),tw,(cy1-cy0)/NS*2+0.6);} ctx.strokeStyle="rgba(232,238,255,.6)"; ctx.lineWidth=0.7; ctx.beginPath(); for(let i=0;i<NS;i++){ const xx=xc+s.tr[i]*gain(i)*tw*4, y=CY(i*DT); i?ctx.lineTo(xx,y):ctx.moveTo(xx,y);} ctx.stroke(); });
+  axisT(ctx,C.x+4,cy0,cy1);
+  if(section.length===0) SVL.label(ctx,"Stacked traces appear here as the survey rolls along",C.x+C.w/2,C.y+C.h/2,{align:"center",size:12,color:"#7d8ab0"});
+  if(section.length>=P.nshot.get()*0.6 && P.anti.get()>50) SVL.label(ctx,"anticline (structural trap)",CX(LX*0.55),CY(t0At(LX*0.55,1).t0)-22,{align:"center",size:11,bold:true,serif:true,bg:"rgba(245,181,61,.85)"});
+}
+function panel(ctx,B,title){ ctx.fillStyle="rgba(5,9,20,.9)"; SVL.rrect(ctx,B.x,B.y,B.w,B.h,12); ctx.fill(); ctx.strokeStyle="rgba(25,211,245,.3)"; ctx.lineWidth=1; SVL.rrect(ctx,B.x,B.y,B.w,B.h,12); ctx.stroke(); SVL.label(ctx,title,B.x+12,B.y+15,{size:10.5,bold:true,serif:true,color:"#19d3f5"}); }
+function axisT(ctx,x,y0,y1){ ctx.font="9.5px JetBrains Mono, monospace"; ctx.fillStyle="#6f7ca3"; ctx.textAlign="left"; for(let s=0;s<=TMAX+1e-9;s+=0.4){ const y=y0+s/TMAX*(y1-y0); SVL.fillRich(ctx,s.toFixed(1)+"s",x,y+3); } }
+SVL.loop(dt=>{ T+=dt; step(dt); stg.redraw(); }).play();
+reset();
+</script>
+</body>
+</html>

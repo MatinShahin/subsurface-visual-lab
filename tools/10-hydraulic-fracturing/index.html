@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Hydraulic fracturing simulator: PKN geometry with Carter leak-off, Nolte pad and proppant schedule, net pressure, height containment, FCD and folds of increase.">
+<title>Hydraulic Fracturing</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:520px}@media(max-width:900px){#stageWrap{height:400px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Fracture plane, side view</h2><span class="chip" id="st">—</span></div>
+      <div class="bd" style="padding-bottom:6px"><div class="legend">
+        <span><i style="background:#7dd3fc"></i>pad fluid</span><span><i style="background:linear-gradient(90deg,#fde68a,#f59e0b)"></i>slurry (low → high ppa)</span>
+        <span><i style="background:rgba(37,211,138,.6)"></i>filtrate / leak-off zone</span><span><i style="background:#262c3d"></i>stress barriers</span></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Hydraulic fracture growing during pumping"></canvas></div>
+      <div class="bd">
+        <div class="ctl" style="margin:0"><label><span>Pumping time</span><b id="tLbl">0 min</b></label><input type="range" id="tSl" min="0" max="1000" value="0" style="width:100%"></div>
+        <div class="transport sticky" style="margin-top:8px"><button class="btn primary" id="bPlay">▶ Pump job</button><button class="btn" id="bPause">❚❚ Pause</button><span class="note" id="stage"></span></div>
+      </div>
+    </div>
+    
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Design results</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card"><div class="hd"><h2>Growth, pressure &amp; schedule</h2></div><div class="bd">
+      <div id="chX" style="height:200px"></div><div style="height:10px"></div><div id="chN" style="height:200px"></div><div style="height:10px"></div><div id="chS" style="height:180px"></div></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Geometry: PKN with Carter leak-off</summary>
+      <code class="eq">w_max [in] = 0.3·[q·μ·(1−ν)·x_f / G]^(1/4)        w̄ = (π/5)·w_max        p_net = w_max·E′ / (2·h_f)</code>
+      <code class="eq">x_f = (q_w·w̄)/(4π·C_L²·h_f)·[e^(β²)·erfc(β) + 2β/√π − 1],   β = 2·C_L·√(π·t)/(w̄ + 2·S_p)     (Howard &amp; Fast, 1957)</code>
+      <p>Width and length are solved together at each time step (q_w is the rate per wing). In the Nolte–Smith log–log plot, a PKN fracture with contained height shows a small positive slope (about ¼). A steep rise means a screen-out, and a falling trend means height growth.</p></details>
+    <details class="theory"><summary>Proppant, conductivity and productivity</summary>
+      <code class="eq">pad fraction ≈ (1−η)/(1+η)       c(t) = c_max·[(t − t_pad)/(t_p − t_pad)]^ε,  ε = (1−η)/(1+η)       (Nolte, 1986)</code>
+      <code class="eq">w_p = M_p / (2·x_f·h_f·ρ_p·(1−φ_p))        F_CD = k_f·w_p / (k·x_f)        r′_w ≈ x_f / (2 + π/F_CD)</code>
+      <code class="eq">J/J₀ = [ln(r_e/r_w) − 0.75] / [ln(r_e/r′_w) − 0.75]</code>
+      <p class="note">Screening model: Newtonian fluid, constant height (barrier breach is flagged and drawn, not modelled), no proppant transport physics beyond a simple settled bank, and no closure or embedment losses beyond the input proppant permeability. For design, use pseudo-3D or planar-3D simulators calibrated with a mini-frac.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Hydraulic Fracturing", sub: "PKN geometry · Carter leak-off · Nolte schedule · net pressure · FCD & folds of increase", domain: "Oil & Gas · Stimulation", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Pumping");
+P.q=SVL.slider(g,{label:"Slurry rate",min:5,max:120,step:1,value:40,unit:"bpm",dec:0,onInput:run});
+P.tp=SVL.slider(g,{label:"Pump time",min:10,max:240,step:5,value:60,unit:"min",dec:0,onInput:run});
+P.mu=SVL.slider(g,{label:"Fluid apparent viscosity",min:1,max:1000,step:1,value:150,unit:"cP",dec:0,onInput:run});
+P.cmax=SVL.slider(g,{label:"Max proppant concentration",min:1,max:12,step:0.5,value:8,unit:"ppa",dec:1,onInput:run});
+g=grp("Rock & leak-off");
+P.E=SVL.slider(g,{label:"Young's modulus E",min:0.5,max:10,step:0.1,value:4,unit:"Mpsi",dec:1,onInput:run});
+P.nu=SVL.slider(g,{label:"Poisson's ratio ν",min:0.15,max:0.4,step:0.01,value:0.25,dec:2,onInput:run});
+P.h=SVL.slider(g,{label:"Fracture height h_f",min:20,max:400,step:5,value:100,unit:"ft",dec:0,onInput:run});
+P.ds=SVL.slider(g,{label:"Barrier stress contrast Δσ",min:0,max:3000,step:50,value:700,unit:"psi",dec:0,onInput:run});
+P.CL=SVL.slider(g,{label:"Leak-off coefficient C_L",min:0.0002,max:0.01,step:0.0001,value:0.002,unit:"ft/√min",dec:4,onInput:run});
+P.Sp=SVL.slider(g,{label:"Spurt loss S_p",min:0,max:0.1,step:0.005,value:0.0,unit:"gal/ft²",dec:3,onInput:run});
+g=grp("Reservoir & proppant");
+P.k=SVL.slider(g,{label:"Reservoir permeability",min:0.001,max:50,step:0.001,value:0.5,unit:"mD",dec:3,onInput:run});
+P.kp=SVL.slider(g,{label:"Proppant pack permeability (at closure)",min:5,max:400,step:5,value:120,unit:"D",dec:0,onInput:run});
+P.re=SVL.slider(g,{label:"Drainage radius r_e",min:300,max:3000,step:50,value:1000,unit:"ft",dec:0,onInput:run});
+
+function erfcx(x){ if(x>3){ return 1/(x*Math.sqrt(Math.PI))*(1-1/(2*x*x)+3/(4*x**4)); } const t=1/(1+0.3275911*x); const y=t*(0.254829592+t*(-0.284496736+t*(1.421413741+t*(-1.453152027+t*1.061405429)))); return y; } // erfc(x)·e^{x²}
+let R=null, tNow=0;
+function run(){
+  const q=P.q.get(), qft=q*5.615, qw=qft/2, mu=P.mu.get(), nu=P.nu.get(), E=P.E.get()*1e6, G=E/(2*(1+nu)), Ep=E/(1-nu*nu), h=P.h.get(), CL=P.CL.get(), Sp=P.Sp.get()/7.48;
+  const tp=P.tp.get(), n=240, out=[];
+  let xf=1;
+  for(let i=1;i<=n;i++){ const t=tp*i/n;
+    for(let k=0;k<40;k++){ const wmax=0.3*Math.pow(q*mu*(1-nu)*xf/G,0.25)/12; const wb=Math.PI/5*wmax; const b=2*CL*Math.sqrt(Math.PI*t)/(wb+2*Sp);
+      const xn = b<1e-4 ? qw*t/(h*wb) : qw*wb/(4*Math.PI*CL*CL*h)*(erfcx(b)+2*b/Math.sqrt(Math.PI)-1); xf=0.5*xf+0.5*xn; }
+    const wmax=0.3*Math.pow(q*mu*(1-nu)*xf/G,0.25)/12, wb=Math.PI/5*wmax, pnet=wmax*Ep/(2*h);
+    const eff=2*xf*h*wb/(qft*t);
+    out.push({t,xf,wmax,wb,pnet,eff});
+  }
+  const end=out[out.length-1], eta=end.eff;
+  const fpad=(1-eta)/(1+eta), tpad=fpad*tp, eps=(1-eta)/(1+eta);
+  const conc=t=> t<=tpad?0: P.cmax.get()*Math.pow((t-tpad)/(tp-tpad),eps);
+  // proppant mass (lb): clean-fluid gal/min × ppa
+  let M=0; const sched=[]; for(let i=0;i<=60;i++){ const t=tp*i/60, c=conc(t); sched.push([t,c]); }
+  for(let i=1;i<=400;i++){ const t=tp*(i-0.5)/400, c=conc(t); const qclean=q*42/(1+c*0.0456); M+=qclean*c*tp/400; }
+  const rhop=165, phip=0.35, wp=M/(2*end.xf*h*rhop*(1-phip)); // ft
+  const kf=P.kp.get()*1000, k=P.k.get(), FCD=kf*wp/(k*end.xf);
+  const rw=0.354, re=P.re.get(), xfe=Math.min(end.xf,re*0.9), rwp=xfe/(2+Math.PI/FCD);
+  const fold=(Math.log(re/rw)-0.75)/(Math.log(re/Math.max(rwp,rw))-0.75);
+  const sf=-Math.log(rwp/rw);
+  const breach = end.pnet > 0.7*P.ds.get();
+  R={out,tp,tpad,conc,M,wp,FCD,fold,sf,breach,eta,fpad,sched};
+  chX.set({series:[{name:"half-length x_f",color:"#13a6c4",width:2.5,data:out.map(o=>[o.t,o.xf])}],xMin:0,xMax:tp,yMin:0});
+  chN.set({series:[{name:"log₁₀ net pressure",color:"#cf800a",width:2.5,data:out.map(o=>[Math.log10(o.t),Math.log10(o.pnet)])}],xFmt:v=>SVL.fmt(Math.pow(10,v),v<1?1:0),yFmt:v=>SVL.fmt(Math.pow(10,v),0),
+    hlines:P.ds.get()>0?[{y:Math.log10(0.7*P.ds.get()),label:"0.7·Δσ (height-growth threshold)",color:"#ff5d6c",dash:[6,4]}]:[]});
+  chS.set({series:[{name:"proppant concentration",type:"area",color:"#cf800a",data:sched}],xMin:0,xMax:tp,yMin:0,yMax:P.cmax.get()*1.15,vlines:[{x:tpad,label:"end of pad"}]});
+  setT(tNow>0?Math.min(tNow,tp):tp*0.6);
+}
+const chX=SVL.Chart(SVL.$("#chX"),{xLabel:"pumping time [min]",yLabel:"x_f [ft]",file:"half-length"});
+const chN=SVL.Chart(SVL.$("#chN"),{xLabel:"pumping time [min] (log)",yLabel:"net pressure [psi] (log)",file:"nolte-smith"});
+const chS=SVL.Chart(SVL.$("#chS"),{xLabel:"pumping time [min]",yLabel:"proppant [ppa]",file:"pump-schedule"});
+function cur(){ const o=R.out; return o[Math.max(0,Math.min(o.length-1,Math.round(tNow/R.tp*o.length)-1))]; }
+function setT(t){ tNow=SVL.clamp(t,R.tp/240,R.tp); SVL.$("#tSl").value=Math.round(tNow/R.tp*1000); SVL.$("#tLbl").textContent=SVL.fmt(tNow,1)+" min"; const o=cur();
+  SVL.$("#stage").textContent = tNow<=R.tpad ? "Stage: PAD (creating width)" : "Stage: SLURRY · "+SVL.fmt(R.conc(tNow),1)+" ppa";
+  const st=SVL.$("#st"); const br=o.pnet>0.7*P.ds.get(); st.textContent= br?"Height growth risk":"Height contained"; st.className="chip "+(br?"warn":"good");
+  const v=[{x:tNow,label:"now",color:"#e8eeff",dash:[2,2]}]; chX.set({vlines:v}); chS.set({vlines:[{x:R.tpad,label:"end of pad"},...v]}); chN.set({vlines:[{x:Math.log10(tNow),color:"#e8eeff",dash:[2,2]}]});
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Half-length x_f",v:SVL.fmt(o.xf,0),u:"ft"},
+    {k:"Max width",v:SVL.fmt(o.wmax*12,3),u:"in"},
+    {k:"Net pressure",v:SVL.fmt(o.pnet,0),u:"psi",cls:br?"warn":""},
+    {k:"Fluid efficiency",v:SVL.fmt(100*o.eff,0),u:"%"},
+    {k:"Pad (Nolte)",v:SVL.fmt(100*R.fpad,0),u:"% of job"},
+    {k:"Proppant pumped",v:SVL.fmt(R.M/1000,0),u:"klb"},
+    {k:"Propped width",v:SVL.fmt(R.wp*12,3),u:"in"},
+    {k:"F_CD",v:SVL.fmt(R.FCD,1),cls:R.FCD<2?"warn":"good"},
+    {k:"Fracture skin s_f",v:SVL.fmt(R.sf,2)},
+    {k:"Folds of increase",v:"×"+SVL.fmt(R.fold,2),cls:"good"}]);
+}
+SVL.$("#tSl").addEventListener("input",e=>setT(e.target.value/1000*R.tp));
+const loop=SVL.loop(dt=>{ let t=tNow+dt*R.tp/16; if(t>=R.tp){t=R.tp;loop.pause();} setT(t); });
+SVL.$("#bPlay").onclick=()=>{ if(tNow>=R.tp) tNow=R.tp/240; loop.play(); }; SVL.$("#bPause").onclick=()=>loop.pause();
+
+/* ---------- drawing ---------- */
+const cv=SVL.$("#stage"); const stg=SVL.canvas(cv,draw); const rr=SVL.rng(5); const lk=Array.from({length:240},()=>({u:rr(),v:rr(),s:rr()}));
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!R) return; const G=SVL.GEO, o=cur(), end=R.out[R.out.length-1];
+  const L=Math.max(end.xf*1.15,100), cx=w/2, sx=(w/2-30)/L;
+  const payTop=h*0.36, payBot=h*0.64, payH=payBot-payTop, sy=payH/P.h.get();
+  // layers
+  ctx.fillStyle=G.over[0]; ctx.fillRect(0,0,w,h*0.12);
+  ctx.fillStyle=G.shale; ctx.fillRect(0,h*0.12,w,payTop-h*0.12); ctx.fillRect(0,payBot,w,h*0.88-payBot);
+  ctx.save(); ctx.beginPath(); ctx.rect(0,h*0.12,w,payTop-h*0.12); ctx.rect(0,payBot,w,h*0.88-payBot); ctx.clip(); SVL.hatch(ctx,0,0,w,h,G.shaleHatch,9); ctx.restore();
+  ctx.fillStyle=G.sand; ctx.fillRect(0,payTop,w,payH); SVL.speckle(ctx,0,payTop,w,payH,G.sandSpeck,0.012,4);
+  ctx.fillStyle=G.basement; ctx.fillRect(0,h*0.88,w,h*0.12); SVL.speckle(ctx,0,h*0.88,w,h*0.12,G.speck,0.01,9); SVL.label(ctx,"deeper formations",10,h*0.88+14,{size:11,color:"#8e9bc2"});
+  SVL.label(ctx,"upper barrier  σ + "+SVL.fmt(P.ds.get(),0)+" psi",10,h*0.12+14,{size:11,color:"#c8cfe8"}); SVL.label(ctx,"pay zone (h_f = "+SVL.fmt(P.h.get(),0)+" ft)",10,payTop+14,{size:11,color:"#f0c987"}); SVL.label(ctx,"lower barrier",10,payBot+14,{size:11,color:"#c8cfe8"});
+  // height growth (visual)
+  const over=Math.max(0,(o.pnet-0.7*P.ds.get())/Math.max(P.ds.get(),50)); const hh=payH/2*(1+Math.min(1.2,over*0.9));
+  const xf=o.xf*sx, cy=(payTop+payBot)/2;
+  // leak-off halo
+  const lw=Math.min(30, 6+ P.CL.get()*Math.sqrt(tNow)*2500);
+  ctx.fillStyle="rgba(37,211,138,.16)"; ctx.beginPath(); ctx.ellipse(cx,cy,xf+lw,hh+lw*0.6,0,0,7); ctx.fill();
+  ctx.fillStyle="rgba(37,211,138,.5)"; lk.forEach(p=>{ const a=p.u*7, rad=1+p.v*0.25; ctx.fillRect(cx+Math.cos(a)*(xf*rad+p.s*lw), cy+Math.sin(a)*(hh*rad+p.s*lw*0.5), 1.6,1.6); });
+  // fracture body: pad (ahead) + slurry stages (behind) — stage position ∝ volume fraction
+  ctx.save(); ctx.beginPath(); ctx.ellipse(cx,cy,Math.max(2,xf),hh,0,0,7); ctx.clip();
+  ctx.fillStyle="#7dd3fc"; ctx.fillRect(cx-xf,cy-hh,2*xf,2*hh);
+  if(tNow>R.tpad){ const frac=(tNow-R.tpad)/tNow; const xs=xf*Math.sqrt(frac); // slurry region (pad leaks off ahead)
+    const gr=ctx.createLinearGradient(cx-xs,0,cx+xs,0); gr.addColorStop(0,"#fde68a"); gr.addColorStop(0.5,"#f59e0b"); gr.addColorStop(1,"#fde68a");
+    ctx.fillStyle=gr; ctx.fillRect(cx-xs,cy-hh,2*xs,2*hh);
+    // settled proppant bank
+    ctx.fillStyle="rgba(180,110,20,.85)"; const bank=hh*0.55*Math.min(1,frac*1.4); ctx.fillRect(cx-xs,cy+hh-bank,2*xs,bank);
+    const r2=SVL.rng(9); ctx.fillStyle="rgba(255,240,200,.85)"; for(let i=0;i<Math.min(500,xs*2);i++){ ctx.fillRect(cx-xs+r2()*2*xs, cy-hh+r2()*2*hh,1.5,1.5); } }
+  ctx.restore();
+  SVL.glow(ctx,"#7dd3fc",16); ctx.strokeStyle="#e9f6ff"; ctx.lineWidth=1.5; ctx.beginPath(); ctx.ellipse(cx,cy,Math.max(2,xf),hh,0,0,7); ctx.stroke(); SVL.noGlow(ctx);
+  // wellbore & perforations
+  ctx.fillStyle=G.steel; ctx.fillRect(cx-4,0,8,h*0.88); ctx.fillStyle="#19d3f5"; for(let y=payTop+10;y<payBot-4;y+=14){ ctx.fillRect(cx-9,y,18,2.5); }
+  // flow arrows down the well
+  const ph=(performance.now()/1000*1.5)%1; ctx.fillStyle="#19d3f5"; for(let k=0;k<5;k++){ const y=(k/5+ph)%1*payTop; ctx.beginPath(); ctx.moveTo(cx,y+6); ctx.lineTo(cx-4,y); ctx.lineTo(cx+4,y); ctx.fill(); }
+  // tip labels
+  SVL.label(ctx,"x_f = "+SVL.fmt(o.xf,0)+" ft",cx+xf,cy-hh-12,{align:"center",size:11,bold:true,serif:true,bg:"rgba(11,18,38,.8)",border:true});
+  // width inset (plan view)
+  const iw=Math.min(220,w*0.34), ih=70, ix=w-iw-10, iy=10; ctx.fillStyle="rgba(8,13,28,.9)"; SVL.rrect(ctx,ix,iy,iw,ih,8); ctx.fill(); ctx.strokeStyle="rgba(160,190,255,.4)"; ctx.stroke();
+  SVL.label(ctx,"PLAN VIEW · width ×"+SVL.fmt(Math.round(20/(o.wmax*12+1e-6)),0),ix+8,iy+12,{size:10,serif:true,bold:true,color:"#a9b5d6"});
+  const icx=ix+iw/2, icy=iy+42, isx=(iw/2-8)/L, iwz=20/(o.wmax*12+1e-6);
+  ctx.fillStyle="#f59e0b"; ctx.beginPath(); for(let i=-40;i<=40;i++){ const u=i/40; const x=icx+u*o.xf*isx; const ww=o.wmax*12*Math.pow(Math.max(0,1-Math.abs(u)),0.25)*iwz/2; ctx.lineTo(x,icy-ww); } for(let i=40;i>=-40;i--){ const u=i/40; const x=icx+u*o.xf*isx; const ww=o.wmax*12*Math.pow(Math.max(0,1-Math.abs(u)),0.25)*iwz/2; ctx.lineTo(x,icy+ww); } ctx.fill();
+  ctx.fillStyle="#e8eeff"; ctx.beginPath(); ctx.arc(icx,icy,3,0,7); ctx.fill();
+  // stress profile bar
+  const bx=w-34; ctx.fillStyle="rgba(8,13,28,.85)"; ctx.fillRect(bx-6,h*0.12,30,h*0.76); ctx.fillStyle="#ff5d6c"; ctx.fillRect(bx,h*0.12,18,payTop-h*0.12); ctx.fillRect(bx,payBot,18,h*0.88-payBot); ctx.fillStyle="#25a476"; ctx.fillRect(bx,payTop,10,payH);
+  SVL.label(ctx,"σ_h",bx+9,h*0.12-8,{align:"center",size:10,color:"#a9b5d6"});
+  if(over>0) SVL.label(ctx,"HEIGHT GROWTH: p_net > 0.7·Δσ",cx,h*0.12,{align:"center",bold:true,serif:true,size:11,bg:"#f5b53d"});
+}
+SVL.loop(()=>stg.redraw()).play();
+run();
+</script>
+</body>
+</html>

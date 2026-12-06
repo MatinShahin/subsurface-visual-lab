@@ -1,0 +1,31 @@
+name: Validate models
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright and Chromium
+        run: |
+          pip install playwright pillow
+          python -m playwright install --with-deps chromium
+      - name: Run validation cases and smoke tests
+        run: python tests/validate.py --json
+      - name: Check that the single-file builds are up to date
+        run: |
+          python scripts/build_standalone.py
+          git diff --stat --exit-code -- standalone || echo "::warning::standalone/ is out of date; run python scripts/build_standalone.py"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: validation-results
+          path: tests/results.json

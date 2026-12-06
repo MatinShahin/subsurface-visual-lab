@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Educational animation of the well-logging process: wireline truck, running in hole, logging up, and the physics inside each sensor (gamma ray, density, neutron, induction resistivity, sonic) while the log is recorded live.">
+<title>How Well Logging Works</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>
+  #stageWrap{height:660px}
+  .svl-main.wide > aside.stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start}
+  .steps{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .steps span{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink-3)}
+  .steps span.on{border-color:var(--cyan);color:#bfefff;background:rgba(25,211,245,.1);box-shadow:0 0 14px rgba(25,211,245,.25)}
+  .steps span.done{color:var(--ink-2);border-color:rgba(47,208,138,.4)}
+  .storybar{display:flex;gap:12px;align-items:flex-start;margin-top:2px}
+  .storybar .chip{flex:none;margin-top:3px}
+  .story{font-size:14px;line-height:1.55;color:var(--ink-2);min-height:44px}
+  .story b{color:var(--ink)}
+  @media(max-width:900px){#stageWrap{height:1050px}}
+</style>
+</head>
+<body>
+<main class="svl-main wide">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Wireline logging, live</h2><div id="toolSeg"></div></div>
+      <div class="bd" style="padding-bottom:8px"><div class="steps" id="steps"><span>1 · Rig up</span><span>2 · Run in hole</span><span>3 · Log up &amp; record</span><span>4 · Log complete</span></div><div class="storybar"><span class="chip" id="ph">—</span><div class="story" id="story"></div></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Animated wireline logging operation with sensor physics"></canvas></div>
+      <div class="bd"><div class="transport sticky"><button class="btn primary" id="bPlay">▶ Start logging job</button><button class="btn" id="bPause">❚❚ Pause</button><button class="btn" id="bRestart">↺ Restart</button><span class="note">Pick a sensor above to look inside it.</span></div></div>
+    </div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    
+    <div class="card"><div class="hd"><h2>Sensor reading now</h2></div><div class="bd"><div id="kpis"></div></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>The physics behind each sensor</h2></div><div class="bd">
+    <details class="theory" open><summary>Gamma ray (GR)</summary><p>A scintillation detector counts natural gamma rays from potassium-40, thorium and uranium in the rock. Shales are rich in clay minerals (K, Th), so they "glow" more than clean sand or limestone. GR is the classic shale indicator and the depth-correlation curve.</p></details>
+    <details class="theory"><summary>Density (gamma–gamma)</summary><p>A Cs-137 source on a pad pressed against the borehole wall fires 662 keV gamma rays. They Compton-scatter off electrons in the rock. The denser the rock (more electrons), the fewer gamma rays survive to the near and far detectors. Count rate falls exponentially with bulk density: <span class="mono">N ∝ e^(−μ·ρ_b·L)</span>. Bulk density then gives porosity.</p></details>
+    <details class="theory"><summary>Neutron</summary><p>An AmBe source emits fast neutrons. Hydrogen nuclei have almost the same mass as a neutron, so they slow neutrons down most efficiently (like billiard balls). Lots of hydrogen (water or oil in pores) means neutrons are slowed and captured close to the source, so fewer reach the detectors. Gas holds little hydrogen, so the neutron porosity reads low: the famous density–neutron "crossover".</p></details>
+    <details class="theory"><summary>Induction resistivity</summary><p>A transmitter coil carries an alternating current (about 20 kHz). This induces circular eddy-current loops in the formation around the borehole, and their secondary magnetic field is picked up by receiver coils. Salty water conducts, so strong loops mean low resistivity. Oil and gas are insulators, so weak loops mean high resistivity, which is how hydrocarbons are spotted.</p></details>
+    <details class="theory"><summary>Sonic</summary><p>A transmitter sends an acoustic pulse into the mud. At the borehole wall part of it refracts and travels along the formation as a head wave (faster than in mud), then leaks back to two receivers. The time difference between the receivers, Δt (µs/ft), is the slowness of the rock: soft, porous rock is slow and tight rock is fast.</p>
+      <p class="note">Animations are schematic and not to scale. Count rates and signals come from a simple forward model of the layered formation.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "How Well Logging Works", sub: "Wireline truck · run in hole · log up · the physics inside every sensor · the log being recorded", domain: "Formation evaluation · Well logging", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Job");
+P.spd=SVL.slider(g,{label:"Logging speed",min:900,max:3600,step:100,value:1800,unit:"ft/h",dec:0});
+P.sim=SVL.slider(g,{label:"Animation time compression",min:20,max:200,step:5,value:90,unit:"×",dec:0});
+g=grp("Formation");
+P.phi=SVL.slider(g,{label:"Sand porosity",min:0.08,max:0.32,step:0.01,value:0.24,dec:2,onInput:model});
+const fw=SVL.el("div",{class:"ctl"},"<label><span>Fluid in upper sand</span></label>"); g.appendChild(fw);
+let topFluid="gas"; SVL.seg(fw,{options:[{value:"gas",label:"Gas"},{value:"oil",label:"Oil"},{value:"water",label:"Water"}],value:"gas",onChange:v=>{topFluid=v;model();}});
+P.rw=SVL.slider(g,{label:"Formation-water salinity (R_w)",min:0.02,max:0.3,step:0.005,value:0.05,unit:"Ω·m",dec:3,onInput:model});
+
+const TOOLS={gr:{n:"Gamma ray",c:"#25d38a",off:70,unit:"API",lo:0,hi:150},den:{n:"Density",c:"#ff5d6c",off:50,unit:"g/cc",lo:1.95,hi:2.95},neu:{n:"Neutron",c:"#19d3f5",off:58,unit:"v/v",lo:0.45,hi:-0.15},res:{n:"Resistivity",c:"#f5b53d",off:32,unit:"Ω·m",lo:0.2,hi:2000,log:true},son:{n:"Sonic",c:"#a78bfa",off:12,unit:"µs/ft",lo:140,hi:40}};
+let sens="gr";
+SVL.seg(SVL.$("#toolSeg"),{options:Object.keys(TOOLS).map(k=>({value:k,label:TOOLS[k].n})),value:"gr",onChange:v=>{sens=v;parts=[];}});
+const Z0=7950, Z1=8400, DZ=1, N=Z1-Z0+1;
+let F=null; // formation model per depth
+function zone(z){ if(z<8040) return "shale"; if(z<8100) return "sandA"; if(z<8160) return "sandB"; if(z<8215) return "sandC"; if(z<8270) return "shale"; if(z<8330) return "lime"; return "shale"; }
+function model(){
+  const r=SVL.rng(5); F=[];
+  for(let i=0;i<N;i++){ const z=Z0+i, zn=zone(z); let lith=zn.startsWith("sand")?"sand":zn, fluid="water", phi=0.1, vsh=0.85;
+    if(lith==="sand"){ vsh=0.08; phi=P.phi.get(); fluid= zn==="sandA"?topFluid: zn==="sandB"?(topFluid==="water"?"water":"oil"):"water"; }
+    if(lith==="lime"){ vsh=0.05; phi=0.05; }
+    const sw= fluid==="water"?1: fluid==="gas"?0.15:0.22; const hc= fluid==="gas"?{rho:0.2,hi:0.3,dt:300}: fluid==="oil"?{rho:0.8,hi:0.95,dt:230}:{rho:1.03,hi:1,dt:189};
+    const nz=()=> (r()-0.5);
+    const GR = lith==="shale"?118+8*nz(): lith==="lime"?15+4*nz():24+5*nz();
+    const rhoma = lith==="lime"?2.71:2.65; const rhof=sw*1.03+(1-sw)*hc.rho;
+    const RHOB = lith==="shale"?2.52+0.03*nz(): phi*rhof+(1-phi)*rhoma+0.015*nz();
+    const NPHI = lith==="shale"?0.36+0.02*nz(): phi*(sw+(1-sw)*hc.hi)+0.01*nz()-(lith==="sand"?0.02:0);
+    const RT = lith==="shale"?2.2*Math.exp(0.15*nz()): Math.max(0.2,P.rw.get()/(phi*phi*sw*sw))*Math.exp(0.1*nz());
+    const DT = lith==="shale"?105+3*nz(): lith==="lime"?52+2*nz(): 55.5*(1-phi)+phi*(sw*189+(1-sw)*hc.dt);
+    F.push({z,lith,fluid,phi,vsh,GR,RHOB,NPHI,RT,DT,sw});
+  }
+  rec={}; Object.keys(TOOLS).forEach(k=>rec[k]=new Array(N).fill(null));
+}
+const val=(k,i)=>{ const f=F[i]; return k==="gr"?f.GR:k==="den"?f.RHOB:k==="neu"?f.NPHI:k==="res"?f.RT:f.DT; };
+let rec={};
+// job state
+let phase="rigup", depth=7700, tPhase=0, running=false;
+const TD=Z1+14, TOP=Z0+70;
+const STORY={
+ rigup:"<b>Rig up.</b> The wireline truck parks beside the well. The logging cable (a steel-armoured conductor) runs from the truck's drum over sheave wheels at the wellhead. The engineer screws the tool string together: from the bottom, sonic, resistivity, density with its pad, neutron, and gamma ray at the top.",
+ rih:"<b>Run in hole.</b> The winch lowers the tool to total depth at high speed. Nothing useful is recorded on the way down; the crew only watches cable tension and depth, which is measured by calibrated wheels on the cable.",
+ log:"<b>Log up and record.</b> At total depth the tool is pulled up at a steady logging speed. Every sensor measures continuously, and the data travel up the cable to the truck, where they are depth-matched and plotted live as the well log.",
+ done:"<b>Log complete.</b> The tool is back above the zone of interest. The final composite log (GR, resistivity, density, neutron and sonic) is ready for petrophysical interpretation: lithology, porosity, fluids and contacts."
+};
+function setPhase(p){ phase=p; tPhase=0; const order=["rigup","rih","log","done"]; const i=order.indexOf(p);
+  SVL.$("#steps").querySelectorAll("span").forEach((s,k)=>{ s.className=k<i?"done":k===i?"on":""; });
+  SVL.$("#story").innerHTML=STORY[p]; const ch=SVL.$("#ph"); ch.textContent=["Rig up","Run in hole","Logging","Complete"][i]; ch.className="chip "+(p==="log"?"good":p==="done"?"good":"warn"); }
+function restart(){ model(); depth=7700; setPhase("rigup"); }
+function btns(){ const b=SVL.$("#bPlay"); b.textContent = running? "● Logging…" : (phase==="rigup"&&tPhase===0? "▶ Start logging job" : phase==="done"? "▶ Run again" : "▶ Resume"); b.classList.toggle("primary",!running); SVL.$("#bPause").disabled=!running; }
+SVL.$("#bPlay").onclick=()=>{ if(phase==="done") restart(); running=true; btns(); };
+SVL.$("#bPause").onclick=()=>{ running=false; btns(); };
+SVL.$("#bRestart").onclick=()=>{ restart(); running=false; btns(); };
+function step(dt){
+  if(!running) return; tPhase+=dt;
+  if(phase==="rigup"){ if(tPhase>3.5) setPhase("rih"); }
+  else if(phase==="rih"){ depth+=dt*260; if(depth>=TD){ depth=TD; setPhase("log"); } }
+  else if(phase==="log"){ depth-=dt*P.spd.get()/3600*P.sim.get();
+    Object.keys(TOOLS).forEach(k=>{ const zs=depth-TOOLS[k].off; const i=Math.round(zs-Z0); if(i>=0&&i<N){ for(let j=i;j<Math.min(N,i+6);j++) if(rec[k][j]===null) rec[k][j]=val(k,j); } });
+    if(depth<=TOP){ setPhase("done"); running=false; btns(); } }
+}
+function sensorDepth(k){ return depth-TOOLS[k].off; } // depth = tool bottom; sensors sit "off" ft above it
+/* ---------- particles for the zoom view ---------- */
+let parts=[], emitT=0;
+function spawn(k,f,R){ const r=SVL.rng((Math.random()*1e9)|0);
+  if(k==="gr"){ const rate=f.GR/150; if(Math.random()<rate*0.9){ const side=Math.random()<0.5?-1:1; parts.push({x:side*(0.35+Math.random()*0.6)*R, y:(Math.random()-0.5)*1.6*R, tx:0, ty:(Math.random()-0.5)*0.3*R, life:1, kind:"g"}); } }
+  if(k==="den"){ if(Math.random()<0.8){ parts.push({x:0.12*R,y:0.25*R,vx:(0.6+Math.random()*0.4)*R,vy:(Math.random()-0.5)*R,life:1.4,kind:"d",bounce:0}); } }
+  if(k==="neu"){ if(Math.random()<0.7){ const a=Math.random()*Math.PI*2; parts.push({x:0,y:0.3*R,vx:Math.cos(a)*1.4*R,vy:Math.sin(a)*1.4*R,life:1.2,kind:"n",e:1}); } }
+  if(k==="son"){ emitT+=1; }
+}
+function updParts(dt,k,f,R){
+  const dens=f.RHOB, hyd=f.lith==="shale"?0.4:f.phi*(f.fluid==="gas"?0.3:1);
+  parts.forEach(p=>{ p.life-=dt;
+    if(p.kind==="g"){ p.x+=(p.tx-p.x)*dt*4; p.y+=(p.ty-p.y)*dt*4; if(Math.abs(p.x)<0.08*R) p.life=0; }
+    if(p.kind==="d"){ p.x+=p.vx*dt; p.y+=p.vy*dt; if(Math.random()<dt*dens*2.2){ p.vx*=-0.8+Math.random()*0.3; p.vy=(Math.random()-0.5)*R; p.bounce++; if(Math.random()<(dens-1.9)*0.45) p.life=0; } if(p.x<0.1*R && p.bounce>0){ p.hit=true; p.life=0; } }
+    if(p.kind==="n"){ p.x+=p.vx*dt; p.y+=p.vy*dt; if(Math.random()<dt*hyd*14){ p.vx*=0.55; p.vy*=0.55; p.vx+= (Math.random()-0.5)*0.4*R; p.vy+=(Math.random()-0.5)*0.4*R; p.e*=0.6; if(p.e<0.08) p.life=0; } }
+    if(Math.hypot(p.x,p.y)>R) p.life=0; });
+  parts=parts.filter(p=>p.life>0); if(parts.length>400) parts.splice(0,parts.length-400);
+}
+/* ---------- drawing ---------- */
+const cv=SVL.$("#stage"); const stg=SVL.canvas(cv,draw); let T=0;
+const LCOL={shale:"#2b3150",sand:"#5a4526",lime:"#33506b"};
+const FLC={gas:"rgba(255,93,108,.35)",oil:"rgba(37,211,138,.30)",water:"rgba(59,130,246,.25)"};
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!F) return; const G=SVL.GEO;
+  const vertical = w<640;
+  const A = vertical? {x:0,y:0,w:w,h:h*0.44} : {x:0,y:0,w:w*0.42,h:h};
+  const B = vertical? {x:0,y:h*0.44,w:w,h:h*0.30} : {x:w*0.42,y:0,w:w*0.33,h:h};
+  const C = vertical? {x:0,y:h*0.74,w:w,h:h*0.26} : {x:w*0.75,y:0,w:w*0.25,h:h};
+  // ===== A: surface + borehole =====
+  const sTop=A.y+70, zoneTop=A.y+130, zoneBot=A.y+A.h-14, bx=A.x+A.w*0.62;
+  const Yz=z=> z<Z0 ? zoneTop-(Z0-z)/250*(zoneTop-sTop)*0.6 : zoneTop+(z-Z0)/(TD+10-Z0)*(zoneBot-zoneTop);
+  ctx.fillStyle="#0a1a2e"; ctx.fillRect(A.x,A.y,A.w,sTop-A.y); ctx.fillStyle=G.ground; ctx.fillRect(A.x,sTop-4,A.w,4);
+  ctx.fillStyle=G.over[1]; ctx.fillRect(A.x,sTop,A.w,zoneTop-sTop);
+  // break symbol
+  ctx.strokeStyle="rgba(200,215,255,.35)"; ctx.lineWidth=1.5; [zoneTop-26,zoneTop-20].forEach(y=>{ ctx.beginPath(); for(let x=A.x;x<=A.x+A.w;x+=8) ctx.lineTo(x,y+Math.sin(x*0.3)*3); ctx.stroke(); });
+  SVL.label(ctx,"≈ 7,900 ft of hole (not to scale)",A.x+8,zoneTop-40,{size:10,color:"#7d8ab0"});
+  // formations in zone
+  for(let i=0;i<N;i+=2){ const f=F[i], y=Yz(f.z), y2=Yz(f.z+2); ctx.fillStyle=LCOL[f.lith]; ctx.fillRect(A.x,y,A.w,y2-y+0.6); if(f.lith==="sand"){ ctx.fillStyle=FLC[f.fluid]; ctx.fillRect(A.x,y,A.w,y2-y+0.6);} }
+  SVL.speckle(ctx,A.x,zoneTop,A.w,zoneBot-zoneTop,"rgba(220,230,255,.10)",0.006,4);
+  [["shale",8000],["sand · "+topFluid,8070],["sand · "+(topFluid==="water"?"water":"oil"),8130],["sand · water",8188],["shale",8242],["limestone",8300],["shale",8385]].forEach(([t,z])=>SVL.label(ctx,t,A.x+6,Yz(z),{size:10,color:"#c8d3f2"}));
+  // borehole
+  ctx.fillStyle="#132548"; ctx.fillRect(bx-9,sTop,18,zoneBot-sTop);
+  // truck + mast
+  const tx=A.x+12, ty=sTop-34; ctx.fillStyle="#3a4766"; SVL.rrect(ctx,tx,ty,70,30,5); ctx.fill(); ctx.fillStyle="#1e3a6e"; SVL.rrect(ctx,tx+70,ty+8,20,22,4); ctx.fill();
+  ctx.fillStyle="#0b1226"; [tx+14,tx+56,tx+80].forEach(x=>{ ctx.beginPath(); ctx.arc(x,sTop-3,6,0,7); ctx.fill(); });
+  SVL.label(ctx,"LOGGING UNIT",tx+35,ty-8,{align:"center",size:8.5,bold:true,serif:true,color:"#bfefff"});
+  // drum spinning
+  const dr=Math.sin(T*(phase==="rih"?8:phase==="log"?-4:0)); ctx.strokeStyle="#cbd5f0"; ctx.beginPath(); ctx.arc(tx+30,ty+15,8,0,7); ctx.stroke(); ctx.beginPath(); ctx.moveTo(tx+30,ty+15); ctx.lineTo(tx+30+8*Math.cos(T*(phase==="rih"?8:phase==="log"?-4:0)),ty+15+8*Math.sin(T*(phase==="rih"?8:phase==="log"?-4:0))); ctx.stroke();
+  ctx.strokeStyle=G.steel; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(bx-16,sTop); ctx.lineTo(bx,sTop-58); ctx.lineTo(bx+16,sTop); ctx.stroke();
+  ctx.fillStyle="#e8eeff"; ctx.beginPath(); ctx.arc(bx,sTop-58,5,0,7); ctx.fill();
+  // cable
+  const headY = phase==="rigup"? sTop-40 : Yz(depth-90);
+  ctx.strokeStyle="#e8eeff"; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(tx+30,ty+15); ctx.lineTo(bx,sTop-58); ctx.lineTo(bx,headY); ctx.stroke();
+  // tool string (90 ft): cable head at depth-90, bottom at depth
+  const toolTop=headY, toolBot= phase==="rigup"? sTop-40+ (zoneTop-sTop)*0.9 : Yz(depth);
+  const tl=toolBot-toolTop; ctx.fillStyle="#7b8db8"; ctx.fillRect(bx-4,toolTop,8,tl);
+  Object.entries(TOOLS).forEach(([k,t])=>{ const yy=toolTop+tl*(1-t.off/90); const on=k===sens; ctx.fillStyle=t.c; if(on) SVL.glow(ctx,t.c,14); ctx.fillRect(bx-6,yy-4,12,8); SVL.noGlow(ctx); });
+  // selection link to zoom
+  const sy=toolTop+tl*(1-TOOLS[sens].off/90);
+  // depth readout
+  if(!running && phase==="rigup" && tPhase===0) SVL.label(ctx,"Press ▶ Start logging job",A.x+A.w/2,A.y+A.h*0.55,{align:"center",size:14,bold:true,serif:true,bg:"rgba(19,166,196,.35)",border:true});
+  SVL.label(ctx,(phase==="rigup"?"surface":SVL.fmt(Math.max(depth-90,0),0)+" ft"),bx+14,toolTop,{size:10.5,bold:true,serif:true,bg:"rgba(11,18,38,.85)",border:true});
+  // ===== B: zoom physics =====
+  const cx=B.x+B.w/2, cy=B.y+B.h*0.46, R=Math.min(B.w,B.h)*0.40;
+  ctx.strokeStyle="rgba(160,190,255,.3)"; ctx.setLineDash([3,4]); ctx.beginPath(); ctx.moveTo(bx+6,sy); ctx.lineTo(cx-R*0.9,cy-R*0.4); ctx.moveTo(bx+6,sy); ctx.lineTo(cx-R*0.9,cy+R*0.4); ctx.stroke(); ctx.setLineDash([]);
+  const zS=sensorDepth(sens), iS=SVL.clamp(Math.round(zS-Z0),0,N-1), f= (phase==="log"||phase==="done"||phase==="rih")&&zS>=Z0 ? F[iS] : {lith:"shale",fluid:"water",phi:0.1,GR:110,RHOB:2.5,NPHI:0.35,RT:2,DT:105};
+  ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,R,0,7); ctx.clip();
+  ctx.fillStyle=LCOL[f.lith]||"#2b3150"; ctx.fillRect(cx-R,cy-R,2*R,2*R); if(f.lith==="sand"){ ctx.fillStyle=FLC[f.fluid]; ctx.fillRect(cx-R,cy-R,2*R,2*R); }
+  // grains
+  const gr=SVL.rng(9); for(let i=0;i<70;i++){ const x=cx-R+gr()*2*R, y=cy-R+gr()*2*R; if(Math.abs(x-cx)<R*0.2) continue; ctx.fillStyle=f.lith==="sand"?"rgba(240,201,135,.5)":f.lith==="lime"?"rgba(150,190,230,.35)":"rgba(160,170,200,.25)"; ctx.beginPath(); ctx.ellipse(x,y,R*0.05,R*0.035,gr()*3,0,7); ctx.fill(); }
+  // mud column + tool
+  ctx.fillStyle="#132548"; ctx.fillRect(cx-R*0.2,cy-R,R*0.4,2*R); ctx.fillStyle="#7b8db8"; ctx.fillRect(cx-R*0.08,cy-R,R*0.16,2*R);
+  const k=sens, tc=TOOLS[k].c;
+  if(running){ spawn(k,f,R); updParts(1/60,k,f,R); }
+  if(k==="gr"){ ctx.fillStyle=tc; SVL.glow(ctx,tc,12); ctx.fillRect(cx-R*0.07,cy-R*0.12,R*0.14,R*0.24); SVL.noGlow(ctx);
+    parts.forEach(p=>{ ctx.strokeStyle=`rgba(253,230,138,${Math.min(1,p.life)})`; ctx.lineWidth=1.6; ctx.beginPath(); ctx.moveTo(cx+p.x,cy+p.y); ctx.lineTo(cx+p.x+(p.x>0?6:-6),cy+p.y); ctx.stroke(); ctx.fillStyle="#fde68a"; ctx.beginPath(); ctx.arc(cx+p.x,cy+p.y,1.8,0,7); ctx.fill(); }); }
+  if(k==="den"){ ctx.fillStyle="#9fb3e8"; ctx.fillRect(cx+R*0.08,cy-R*0.45,R*0.12,R*0.9); ctx.fillStyle="#ff5d6c"; SVL.glow(ctx,"#ff5d6c",12); ctx.beginPath(); ctx.arc(cx+R*0.14,cy+R*0.3,R*0.05,0,7); ctx.fill(); ctx.fillStyle="#25d38a"; ctx.fillRect(cx+R*0.09,cy-R*0.05,R*0.1,R*0.08); ctx.fillRect(cx+R*0.09,cy-R*0.35,R*0.1,R*0.08); SVL.noGlow(ctx);
+    parts.forEach(p=>{ ctx.fillStyle=`rgba(255,180,190,${Math.min(1,p.life)})`; ctx.beginPath(); ctx.arc(cx+p.x,cy+p.y,2,0,7); ctx.fill(); });
+    SVL.label(ctx,"Cs-137 source",cx+R*0.25,cy+R*0.3,{size:10,color:"#ffc9cf"}); SVL.label(ctx,"near / far detectors",cx+R*0.25,cy-R*0.2,{size:10,color:"#9ff0c8"}); }
+  if(k==="neu"){ ctx.fillStyle="#19d3f5"; SVL.glow(ctx,"#19d3f5",12); ctx.beginPath(); ctx.arc(cx,cy+R*0.3,R*0.05,0,7); ctx.fill(); ctx.fillRect(cx-R*0.06,cy-R*0.35,R*0.12,R*0.1); SVL.noGlow(ctx);
+    parts.forEach(p=>{ ctx.fillStyle=`rgba(125,211,252,${Math.min(1,p.life)*p.e+0.15})`; ctx.beginPath(); ctx.arc(cx+p.x,cy+p.y,1.5+p.e*2,0,7); ctx.fill(); });
+    SVL.label(ctx,"AmBe source",cx+R*0.12,cy+R*0.3,{size:10,color:"#bff4ff"}); SVL.label(ctx,"H atoms slow neutrons",cx-R*0.9,cy+R*0.8,{size:10,color:"#bff4ff"}); }
+  if(k==="res"){ const cond=1/Math.max(f.RT,0.2); const a=SVL.clamp(Math.log10(cond*10+1)/1.5,0.08,1);
+    for(let i=1;i<=6;i++){ const rr=R*0.15*i+((T*30)%(R*0.15)); ctx.strokeStyle=`rgba(245,181,61,${a*(1-i/7)})`; ctx.lineWidth=2; ctx.beginPath(); ctx.ellipse(cx,cy,rr,rr*0.32,0,0,7); ctx.stroke(); }
+    ctx.fillStyle="#f5b53d"; SVL.glow(ctx,"#f5b53d",12); for(let k2=0;k2<3;k2++) ctx.fillRect(cx-R*0.1,cy-R*0.05+k2*R*0.05-R*0.3,R*0.2,R*0.025); SVL.noGlow(ctx);
+    SVL.label(ctx,"eddy-current loops",cx-R*0.9,cy+R*0.55,{size:10,color:"#ffe3ad"}); SVL.label(ctx,"brighter = more conductive",cx-R*0.9,cy+R*0.72,{size:10,color:"#ffe3ad"}); }
+  if(k==="son"){ const v=1/f.DT; const per=1.4; const tt=(T%per)/per; ctx.fillStyle="#a78bfa"; SVL.glow(ctx,"#a78bfa",12); ctx.fillRect(cx-R*0.07,cy+R*0.55,R*0.14,R*0.06); ctx.fillRect(cx-R*0.07,cy-R*0.25,R*0.14,R*0.05); ctx.fillRect(cx-R*0.07,cy-R*0.45,R*0.14,R*0.05); SVL.noGlow(ctx);
+    ctx.strokeStyle=`rgba(167,139,250,${1-tt})`; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(cx,cy+R*0.58,tt*R*0.6,0,7); ctx.stroke();
+    // head wave along the wall
+    const yh=cy+R*0.58-tt*R*1.4*(v*110); ctx.strokeStyle="#c4b5fd"; ctx.lineWidth=3; SVL.glow(ctx,"#a78bfa",10); [-1,1].forEach(s=>{ ctx.beginPath(); ctx.moveTo(cx+s*R*0.2,cy+R*0.58); ctx.lineTo(cx+s*R*0.2,Math.max(cy-R,yh)); ctx.stroke(); }); SVL.noGlow(ctx);
+    SVL.label(ctx,"head wave along the wall",cx+R*0.25,cy,{size:10,color:"#ddd6fe"}); SVL.label(ctx,"receivers R1, R2",cx+R*0.12,cy-R*0.35,{size:10,color:"#ddd6fe"}); SVL.label(ctx,"transmitter",cx+R*0.12,cy+R*0.58,{size:10,color:"#ddd6fe"}); }
+  ctx.restore();
+  ctx.strokeStyle=tc; ctx.lineWidth=2.5; SVL.glow(ctx,tc,14); ctx.beginPath(); ctx.arc(cx,cy,R,0,7); ctx.stroke(); SVL.noGlow(ctx);
+  SVL.label(ctx,"INSIDE THE "+TOOLS[k].n.toUpperCase()+" SENSOR",cx,cy-R-14,{align:"center",size:11,bold:true,serif:true,color:tc});
+  SVL.label(ctx,f.lith+(f.lith==="sand"?" · "+f.fluid:"")+" at "+SVL.fmt(Math.max(Z0,zS),0)+" ft",cx,cy+R+16,{align:"center",size:11,color:"#c8d3f2"});
+  // ===== C: truck screen (recording) =====
+  ctx.fillStyle="rgba(5,9,20,.92)"; SVL.rrect(ctx,C.x+6,C.y+8,C.w-12,C.h-16,12); ctx.fill(); ctx.strokeStyle="rgba(25,211,245,.4)"; ctx.lineWidth=1; SVL.rrect(ctx,C.x+6,C.y+8,C.w-12,C.h-16,12); ctx.stroke();
+  SVL.label(ctx,"● REC  TRUCK DISPLAY",C.x+16,C.y+24,{size:10,bold:true,serif:true,color: (phase==="log"&&Math.sin(T*6)>0)?"#ff5d6c":"#a9b5d6"});
+  const px0=C.x+16, px1=C.x+C.w-16, py0=C.y+40, py1=C.y+C.h-20; const Yc=z=>py0+(z-Z0)/(Z1-Z0)*(py1-py0);
+  ctx.strokeStyle="rgba(140,170,255,.12)"; for(let z=Z0;z<=Z1;z+=50){ ctx.beginPath(); ctx.moveTo(px0,Yc(z)); ctx.lineTo(px1,Yc(z)); ctx.stroke(); SVL.label(ctx,String(z),px0,Yc(z)-5,{size:8.5,color:"#6f7ca3"}); }
+  Object.entries(TOOLS).forEach(([kk,t])=>{ const X=v=>{ let u=t.log?(Math.log10(Math.max(v,0.2))-Math.log10(t.lo))/(Math.log10(t.hi)-Math.log10(t.lo)):(v-t.lo)/(t.hi-t.lo); return px0+SVL.clamp(u,0,1)*(px1-px0); };
+    ctx.strokeStyle=t.c; ctx.globalAlpha=kk===sens?1:0.35; ctx.lineWidth=kk===sens?1.8:1; if(kk===sens) SVL.glow(ctx,t.c,8); ctx.beginPath(); let pen=false; for(let i=0;i<N;i++){ const v=rec[kk][i]; if(v===null){pen=false;continue;} const xx=X(v), y=Yc(Z0+i); pen?ctx.lineTo(xx,y):ctx.moveTo(xx,y); pen=true; } ctx.stroke(); SVL.noGlow(ctx); ctx.globalAlpha=1; });
+  if(phase==="log"){ const y=Yc(SVL.clamp(zS,Z0,Z1)); ctx.strokeStyle="rgba(232,238,255,.6)"; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(px0,y); ctx.lineTo(px1,y); ctx.stroke(); ctx.setLineDash([]); }
+  SVL.label(ctx,TOOLS[sens].n+" ("+TOOLS[sens].unit+")",(px0+px1)/2,py1+10,{align:"center",size:10,color:TOOLS[sens].c});
+  // KPIs
+  if(Math.round(T*10)%3===0){ const t=TOOLS[sens]; const v=val(sens,iS); const cps = sens==="gr"? f.GR*1.6 : sens==="den"? 4000*Math.exp(-2.2*(f.RHOB-1.9)) : sens==="neu"? 3000*Math.exp(-6*Math.max(0,f.NPHI)) : null;
+    SVL.kpis(SVL.$("#kpis"),[{k:"Sensor",v:t.n},{k:"Depth",v:SVL.fmt(Math.max(Z0,zS),0),u:"ft"},{k:"Reading",v:SVL.fmt(v,sens==="den"?3:sens==="neu"?3:sens==="res"?2:0),u:t.unit},...(cps?[{k:"Detector count rate",v:SVL.fmt(cps,0),u:"cps"}]:[]),{k:"Formation",v:f.lith+(f.lith==="sand"?" · "+f.fluid:"")},{k:"Cable speed",v:SVL.fmt(phase==="log"?P.spd.get():phase==="rih"?12000:0,0),u:"ft/h"}]); }
+}
+SVL.loop(dt=>{ T+=dt; step(dt); stg.redraw(); }).play();
+model(); setPhase("rigup"); running=false; btns();
+SVL.$("#story").innerHTML="<b>Ready.</b> Press <b>Start logging job</b> to rig up, run the tool to the bottom of the well and log back up. "+STORY.rigup.replace("<b>Rig up.</b> ","");
+</script>
+</body>
+</html>

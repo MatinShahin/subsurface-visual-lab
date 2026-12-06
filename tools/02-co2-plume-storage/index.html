@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="CO2 storage in a saline aquifer: plume shape, pressure build-up, trapping mechanisms and CO2 phase behaviour.">
+<title>CO2 Plume &amp; Trapping</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:470px} @media(max-width:900px){#stageWrap{height:380px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Storage-site cross-section</h2><span class="chip" id="phaseChip">—</span></div>
+      <div class="bd" style="padding-bottom:6px"><div class="legend">
+        <span><i style="background:#22d3ee"></i>mobile CO₂ (free phase)</span><span><i style="background:rgba(34,211,238,.35)"></i>residually trapped</span>
+        <span><i style="background:#a78bfa"></i>dissolved (sinking fingers)</span><span><i style="background:#f59e0b"></i>mineralised</span>
+        <span><i style="background:#ff5d6c"></i>pressure front</span></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="CO2 plume cross-section"></canvas></div>
+      <div class="bd">
+        <div class="ctl" style="margin:0"><label><span>Time since start of injection</span><b id="tLbl">0 yr</b></label><input type="range" id="tSl" min="0" max="1000" value="0" style="width:100%"></div>
+        <div class="transport sticky" style="margin-top:8px">
+          <button class="btn primary" id="bPlay">▶ Play</button><button class="btn" id="bPause">❚❚ Pause</button>
+          <span class="note">Horizon</span><div id="hzSeg"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card"><div class="hd"><h2>Trapping inventory</h2><span class="note">share of injected CO₂</span></div><div class="bd"><div id="chTrap" style="height:250px"></div>
+      <p class="note">The trapping sequence matters more than any single number: structural trapping holds the CO₂ first, then residual, dissolution and finally mineral trapping take over, and storage security grows with time.</p></div></div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Key results</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card"><div class="hd"><h2>Pressure at the injector</h2></div><div class="bd"><div id="chP" style="height:240px"></div></div></div>
+    <div class="card"><div class="hd"><h2>CO₂ density with depth</h2><span class="note">Peng–Robinson EOS</span></div><div class="bd"><div id="chRho" style="height:240px"></div></div></div>
+  </aside>
+  
+  
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Plume shape during injection (Nordbotten &amp; Celia, 2006)</summary>
+      <p>Sharp-interface, vertically averaged solution for injection into a confined aquifer, where λ is the CO₂/brine end-point mobility ratio and V the injected reservoir volume:</p>
+      <code class="eq">h(r)/H = [ √(λ·V / (π·φ_e·H·r²)) − 1 ] / (λ − 1)        r_max = √(λ·V / (π·φ_e·H))</code>
+      <p>The gravity number Γ = 2πΔρ·g·k·λ_w·H² / Q is reported: when Γ ≳ 0.5 buoyancy dominates and the true plume is thinner and wider under the caprock than this solution predicts.</p></details>
+    <details class="theory"><summary>Post-injection migration and trapping</summary>
+      <ul><li>Mobile CO₂ migrates up-dip at v = k·k_rc·Δρ·g·sin θ/(μ_c·φ) plus gravity spreading. Residual trapping removes the fraction S_gr/(1−S_wr) of the plume per plume-length it travels (Hesse et al. 2008; Juanes et al. 2010).</li>
+      <li>Convective dissolution flux F ≈ 0.017·k·Δρ_b·g·X_s/μ_w per unit footprint (Neufeld et al. 2010; Pau et al. 2010).</li>
+      <li>Mineral trapping: first-order conversion of dissolved CO₂ with an adjustable rate (typically 10⁻⁵–10⁻³ yr⁻¹ for sandstones).</li>
+      <li>Pressure: Theis line source in an infinite aquifer with superposition after shut-in. A closed or compartmentalised aquifer will build more pressure.</li>
+      <li>Density: Peng–Robinson EOS for pure CO₂ along a hydrostatic pressure and linear geotherm. PR under-predicts dense-phase density by a few percent.</li></ul></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "CO₂ Plume & Trapping", sub: "Saline-aquifer storage · plume shape · pressure build-up · trapping mechanisms · phase behaviour", domain: "CCS", root: "../.." });
+const ctl=SVL.$("#ctl"); const P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Site");
+P.depth=SVL.slider(g,{label:"Depth to top of reservoir",min:500,max:3500,step:50,value:1500,unit:"m",dec:0,onInput:recompute});
+P.H=SVL.slider(g,{label:"Reservoir thickness",min:10,max:200,step:5,value:60,unit:"m",dec:0,onInput:recompute});
+P.phi=SVL.slider(g,{label:"Porosity",min:0.05,max:0.35,step:0.01,value:0.2,dec:2,onInput:recompute});
+P.k=SVL.slider(g,{label:"Permeability",min:10,max:2000,step:10,value:300,unit:"mD",dec:0,onInput:recompute});
+P.dip=SVL.slider(g,{label:"Formation dip",min:0,max:5,step:0.1,value:1,unit:"°",dec:1,onInput:recompute});
+P.gT=SVL.slider(g,{label:"Geothermal gradient",min:15,max:50,step:1,value:30,unit:"°C/km",dec:0,onInput:recompute});
+P.fg=SVL.slider(g,{label:"Fracture gradient",min:13,max:22,step:0.5,value:17,unit:"kPa/m",dec:1,onInput:recompute});
+g=grp("Injection");
+P.Q=SVL.slider(g,{label:"Injection rate",min:0.1,max:5,step:0.1,value:1,unit:"Mt/yr",dec:1,onInput:recompute});
+P.tinj=SVL.slider(g,{label:"Injection period",min:1,max:50,step:1,value:25,unit:"yr",dec:0,onInput:recompute});
+g=grp("Multiphase & geochemistry");
+P.swr=SVL.slider(g,{label:"Irreducible brine saturation S_wr",min:0.1,max:0.5,step:0.01,value:0.25,dec:2,onInput:recompute});
+P.sgr=SVL.slider(g,{label:"Residual CO₂ saturation S_gr",min:0,max:0.4,step:0.01,value:0.2,dec:2,onInput:recompute});
+P.krc=SVL.slider(g,{label:"CO₂ end-point rel. perm k_rc",min:0.1,max:1,step:0.05,value:0.4,dec:2,onInput:recompute});
+P.km=SVL.slider(g,{label:"Mineralisation rate (log₁₀ /yr)",min:-6,max:-2,step:0.1,value:-4,dec:1,onInput:recompute});
+let horizon=1000, R=null, u=0;
+SVL.seg(SVL.$("#hzSeg"),{options:[{value:"100",label:"100 yr"},{value:"1000",label:"1 000 yr"},{value:"10000",label:"10 000 yr"}],value:"1000",onChange:v=>{horizon=+v;recompute();}});
+
+const g0=9.81, rhow=1050, muw=5e-4;
+const muCO2 = rho => (0.014 + 0.000075*rho)*1e-3; // Pa·s, simple density-based approximation
+function cond(depth){ const p = 0.101325e6 + rhow*g0*depth, T = 288.15 + P.gT.get()*depth/1000; const pr = SVL.PR("CO2",T,p); return {p,T,...pr}; }
+
+function recompute(){
+  const H=P.H.get(), phi=P.phi.get(), k=P.k.get()*9.869e-16, swr=P.swr.get(), sgr=P.sgr.get(), krc=P.krc.get();
+  const mid = P.depth.get()+H/2, c = cond(mid), rho=c.rho, muc=muCO2(rho);
+  const lam = Math.max(1.05,(krc/muc)/(1/muw));
+  const Qm = P.Q.get()*1e9/(365.25*86400); // kg/s
+  const Qv = Qm/rho; // m3/s
+  const phie = phi*(1-swr);
+  const Gamma = 2*Math.PI*(rhow-rho)*g0*k*(1/muw)*H*H/Qv;
+  const tinj=P.tinj.get(), dip=P.dip.get()*Math.PI/180, km=Math.pow(10,P.km.get());
+  const yr=365.25*86400;
+  // dissolution flux per footprint area
+  const Xs = 45, drb = 8; // kg CO2 / m3 brine at saturation, density increase of brine kg/m3
+  const F = 0.017*k*drb*g0/muw*Xs*phi; // kg/m2/s
+  // integrate compartments on a log-spaced grid
+  const N=600, tmax=horizon, ts=[];
+  for(let i=0;i<N;i++){ ts.push(i===0?0: Math.pow(10, Math.log10(0.05)+ (Math.log10(tmax)-Math.log10(0.05))*(i-1)/(N-2))); }
+  if(!ts.includes(tinj)) { ts.push(tinj); ts.sort((a,b)=>a-b); }
+  let Ms=0,Mr=0,Md=0,Mm=0, xc=0, spread=1, swept=[0,0];
+  const out=[];
+  let prev=0;
+  for(const t of ts){
+    // sub-step for stability
+    const dtY=t-prev; const nsub=Math.max(1,Math.ceil(dtY/0.5)); const h_=dtY/nsub;
+    for(let s=0;s<nsub;s++){
+      const tt=prev+h_*(s+0.5), dt=h_*yr;
+      const inj = tt<=tinj ? Qm*dt : 0;
+      Ms += inj;
+      // plume geometry from mobile volume
+      const Vm = Ms/rho/(1-swr);
+      const rmax = Math.sqrt(lam*Vm/(Math.PI*phi*H))*(tt>tinj?spread:1);
+      const area = Math.PI*rmax*rmax;
+      // dissolution
+      const dd = Math.min(Ms, F*area*dt); Ms-=dd; Md+=dd;
+      // mineral
+      const dm = Md*(1-Math.exp(-km*h_)); Md-=dm; Mm+=dm;
+      if (tt>tinj && Ms>0){
+        // migration & residual trapping
+        const hbar = Math.max(1, Vm/(Math.PI*rmax*rmax*phi)*1);
+        const vdip = k*krc*(rhow-rho)*g0*Math.sin(dip)/(muc*phi*(1-swr));
+        const vspr = k*krc*(rhow-rho)*g0*(hbar/Math.max(rmax,1))/(muc*phi*(1-swr))*0.5;
+        const dist = (vdip+vspr)*dt;
+        xc += vdip*dt;
+        spread *= 1 + vspr*dt/Math.max(rmax,1)*0.5;
+        const frac = Math.min(1, sgr/(1-swr)*dist/Math.max(2*rmax,1));
+        const dr = Ms*frac; Ms-=dr; Mr+=dr;
+      } else if (tt<=tinj){ // small residual trapping at the receding trailing edge during injection
+        const dr = Ms*0.002*h_; Ms-=dr; Mr+=dr;
+      }
+    }
+    prev=t;
+    const Vm=Ms/rho/(1-swr);
+    const rmax=Math.sqrt(lam*Math.max(Vm,0)/(Math.PI*phi*H))*(t>tinj?spread:1);
+    swept=[Math.min(swept[0], xc-rmax), Math.max(swept[1], xc+rmax)];
+    const tot=Ms+Mr+Md+Mm||1;
+    // pressure at well (Theis, superposition after shut-in)
+    const ct = 1e-9, rw=0.1;
+    const dpAt = (r)=>{ const ts_=Math.max(t,1e-6)*yr; let v = SVL.E1(r*r*phi*muw*ct/(4*k*ts_)); if(t>tinj) v -= SVL.E1(r*r*phi*muw*ct/(4*k*(t-tinj)*yr)); return Qv*muw/(4*Math.PI*k*H)*v; };
+    const dpw = t>0 ? dpAt(rw) : 0;
+    // radius where dp = 0.1 MPa
+    let rp=0; if (t>0) { let lo=1, hi=5e5; if(dpAt(lo)<1e5) rp=0; else { for(let i=0;i<50;i++){const m=Math.sqrt(lo*hi); dpAt(m)>1e5?lo=m:hi=m;} rp=lo; } }
+    out.push({t, Ms,Mr,Md,Mm, tot, rmax, xc, swept:[...swept], dpw, rp, Vm, lam, spreadF: t>tinj?spread:1});
+  }
+  const pTop = 0.101325e6 + rhow*g0*P.depth.get();
+  const pfrac = P.fg.get()*1e3*P.depth.get();
+  R={out, rho, muc, lam, Gamma, phase:c.phase, T:c.T, p:c.p, pTop, pfrac, Qv, phie, tinj};
+  // density profile
+  const dprof=[]; for(let z=0;z<=4000;z+=25){ const cc=cond(z); dprof.push([cc.rho, z]); }
+  chRho.set({series:[{name:"CO₂ density",color:SVL.COLORS[0],data:dprof}], hlines:[{y:800,label:"≈800 m: supercritical",dash:[4,4]},{y:P.depth.get(),label:"reservoir top",color:"#e8eeff",dash:[2,3]}], xMin:0, xMax:1000, yMin:0, yMax:4000});
+  const tr=R.out.filter(o=>o.t>0);
+  const f = (o,key)=>100*o[key]/(o.Ms+o.Mr+o.Md+o.Mm||1);
+  chTrap.set({series:[
+    {name:"structural (mobile)",type:"area",color:SVL.COLORS[0],fill:"#13a6c4cc",data:tr.map(o=>[o.t,100]),noHover:true},
+    {name:"residual",type:"area",color:SVL.COLORS[1],fill:"#cf800acc",data:tr.map(o=>[o.t,100-f(o,"Ms")]),noHover:true},
+    {name:"dissolved",type:"area",color:SVL.COLORS[2],fill:"#25a476cc",data:tr.map(o=>[o.t,f(o,"Md")+f(o,"Mm")]),noHover:true},
+    {name:"mineral",type:"area",color:SVL.COLORS[3],fill:"#9575e8cc",data:tr.map(o=>[o.t,f(o,"Mm")]),noHover:true},
+    {name:"mobile %",color:"#e8eeff",width:0.01,data:tr.map(o=>[o.t,f(o,"Ms")])},
+    {name:"residual %",color:"#e8eeff",width:0.01,data:tr.map(o=>[o.t,f(o,"Mr")])},
+    {name:"dissolved %",color:"#e8eeff",width:0.01,data:tr.map(o=>[o.t,f(o,"Md")])},
+    {name:"mineral %",color:"#e8eeff",width:0.01,data:tr.map(o=>[o.t,f(o,"Mm")])}
+  ], yMin:0, yMax:100, xMin:0, xMax:horizon, vlines:[{x:tinj,label:"end of injection"}], legend:false});
+  chP.set({series:[{name:"Δp at injector",color:SVL.COLORS[0],data:tr.filter(o=>o.t<=Math.min(horizon,tinj*4)).map(o=>[o.t,(pTop+o.dpw)/1e6])}],
+    hlines:[{y:pfrac/1e6,label:"fracture pressure ("+SVL.fmt(pfrac/1e6,1)+" MPa)",color:"#ff5d6c",dash:[6,4]},{y:pTop/1e6,label:"initial (hydrostatic)",dash:[2,3]}],
+    vlines:[{x:tinj,label:"stop"}], xMin:0, yMin:Math.floor(pTop/1e6*0.9)});
+  setU(u);
+}
+const chTrap=SVL.Chart(SVL.$("#chTrap"),{xLabel:"time [yr]",yLabel:"share of injected CO₂ [%]",file:"trapping"});
+const chP=SVL.Chart(SVL.$("#chP"),{xLabel:"time [yr]",yLabel:"bottom-hole pressure [MPa]",file:"injector-pressure"});
+const chRho=SVL.Chart(SVL.$("#chRho"),{xLabel:"density [kg/m³]",yLabel:"depth [m]",yInvert:true,hoverAxis:"y",file:"co2-density-depth"});
+// legend for trapping chart (HTML, because areas are drawn as a stack)
+SVL.$("#chTrap").insertAdjacentHTML("beforebegin",`<div class="legend" style="margin-bottom:6px"><span><i style="background:${SVL.COLORS[0]}"></i>structural (mobile)</span><span><i style="background:${SVL.COLORS[1]}"></i>residual</span><span><i style="background:${SVL.COLORS[2]}"></i>dissolved</span><span><i style="background:${SVL.COLORS[3]}"></i>mineral</span></div>`);
+
+function tFromU(x){ return x<=0?0: Math.pow(10, Math.log10(0.05)+(Math.log10(horizon)-Math.log10(0.05))*x); }
+function stateAt(t){ const o=R.out; let i=o.findIndex(q=>q.t>=t); if(i<=0) return o[Math.max(0,i)]; return o[i]; }
+function setU(x){ u=SVL.clamp(x,0,1); SVL.$("#tSl").value=Math.round(u*1000); const t=tFromU(u); SVL.$("#tLbl").textContent = SVL.fmt(t, t<10?1:0)+" yr"; cur=stateAt(t); cur.tq=t; kpis(); stg.redraw();
+  chTrap.set({vlines:[{x:R.tinj,label:"end of injection"},{x:t,label:"now",color:"#e8eeff",dash:[2,2]}]}); }
+let cur=null;
+SVL.$("#tSl").addEventListener("input",e=>setU(e.target.value/1000));
+const loop=SVL.loop(dt=>{ let nu=u+dt*0.06; if(nu>=1){nu=1;loop.pause();} setU(nu); });
+SVL.$("#bPlay").onclick=()=>{ if(u>=1) u=0; loop.play(); };
+SVL.$("#bPause").onclick=()=>loop.pause();
+
+function kpis(){
+  const o=cur, tot=o.Ms+o.Mr+o.Md+o.Mm||1;
+  const ph=R.phase; const chip=SVL.$("#phaseChip"); chip.textContent="CO₂ "+ph+" · "+SVL.fmt(R.rho,0)+" kg/m³"; chip.className="chip "+(ph==="supercritical"||R.rho>500?"good":"warn");
+  const pmax=(R.pTop+Math.max(...R.out.map(q=>q.dpw)))/1e6, ok=pmax*1e6<R.pfrac*0.9;
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Injected",v:SVL.fmt(Math.min(o.tq,R.tinj)*P.Q.get(),1),u:"Mt"},
+    {k:"CO₂ density",v:SVL.fmt(R.rho,0),u:"kg/m³"},
+    {k:"Plume radius",v:SVL.fmt(o.rmax/1000,2),u:"km"},
+    {k:"Up-dip shift",v:SVL.fmt(o.xc/1000,2),u:"km"},
+    {k:"Mobile CO₂",v:SVL.fmt(100*o.Ms/tot,1),u:"%",cls:o.Ms/tot>0.7?"warn":"good"},
+    {k:"Securely trapped",v:SVL.fmt(100*(o.Mr+o.Md+o.Mm)/tot,1),u:"%"},
+    {k:"Max BHP",v:SVL.fmt(pmax,1),u:"MPa",cls:ok?"good":"bad"},
+    {k:"Fracture limit",v:SVL.fmt(R.pfrac/1e6,1),u:"MPa"},
+    {k:"Mobility ratio λ",v:SVL.fmt(R.lam,1)},
+    {k:"Gravity number Γ",v:SVL.fmt(R.Gamma,2),cls:R.Gamma>0.5?"warn":""},
+    {k:"Pressure front (0.1 MPa)",v:SVL.fmt(o.rp/1000,1),u:"km"},
+    {k:"Storage efficiency",v:SVL.fmt(100*(Math.min(o.tq,R.tinj)*P.Q.get()*1e9/R.rho)/(Math.PI*Math.max(o.rmax,1)**2*P.H.get()*P.phi.get()),1),u:"%"}]);
+}
+
+/* ---------------- cross-section ---------------- */
+const cv=SVL.$("#stage");
+const stg=SVL.canvas(cv,draw);
+function draw(st){
+  if(!R||!cur) return; const ctx=st.ctx, w=st.w, h=st.h; ctx.clearRect(0,0,w,h);
+  const o=cur;
+  const halfW = Math.max(3000, 1.3*Math.max(Math.abs(o.swept[0]),Math.abs(o.swept[1]), o.rmax+Math.abs(o.xc)));
+  const X = x => w/2 + x/halfW*(w/2-20);
+  const dipT = Math.tan(P.dip.get()*Math.PI/180);
+  // vertical: surface at 30px, reservoir drawn with exaggeration
+  const top=34, zRes = top + (h-top-60)*0.55, Hpx = Math.max(40, Math.min(110, P.H.get()*1.2));
+  const pxm = Hpx/P.H.get(); // px per metre vertically (exaggerated)
+  const relief = Math.min(h*0.16, halfW*dipT*pxm*0.25); // dip drawn schematically (reduced exaggeration)
+  const yTopAt = x => zRes - x/halfW*relief; // shallower toward +x (up-dip)
+  ctx.fillStyle="#0d2436"; ctx.fillRect(0,0,w,top); SVL.label(ctx,"surface",8,top/2,{size:11,color:"#7fe3c0"});
+  const yAt=(x,off)=>yTopAt(x)+off;
+  ["#141b30","#171f37","#1a233d"].forEach((c,i)=>{ ctx.fillStyle=c; ctx.fillRect(0, top+(h-top)*i/3, w, h); });
+  SVL.label(ctx,"overburden",8,top+14,{size:11,color:"#f0c987"});
+  SVL.speckle(ctx,0,top,w,zRes-top,"rgba(160,180,230,.10)",0.002,5);
+  // caprock (hatched shale)
+  const poly=(off0,off1)=>{ctx.beginPath(); ctx.moveTo(0,yAt(-halfW,off0)); ctx.lineTo(w,yAt(halfW,off0)); ctx.lineTo(w,yAt(halfW,off1)); ctx.lineTo(0,yAt(-halfW,off1)); ctx.closePath();};
+  poly(-28,0); ctx.fillStyle="#262c3d"; ctx.fill(); ctx.save(); poly(-28,0); ctx.clip(); SVL.hatch(ctx,0,0,w,h,"rgba(150,165,210,.28)",7); ctx.restore();
+  SVL.label(ctx,"caprock (shale seal)",10,yAt(-halfW+halfW*0.02,-14),{size:11,color:"#fff",bold:true});
+  // reservoir sand
+  poly(0,Hpx); ctx.fillStyle="#4a3a22"; ctx.fill(); ctx.save(); poly(0,Hpx); ctx.clip(); SVL.speckle(ctx,0,0,w,h,"rgba(255,210,140,.28)",0.012,9);
+  // pressure halo
+  if (o.rp>0){ const gx=ctx.createRadialGradient(X(0),yTopAt(0)+Hpx/2,0,X(0),yTopAt(0)+Hpx/2,Math.abs(X(o.rp)-X(0))); gx.addColorStop(0,"rgba(255,93,108,.25)"); gx.addColorStop(1,"rgba(255,93,108,0)"); ctx.fillStyle=gx; ctx.fillRect(0,0,w,h); }
+  // residual trapped (swept zone)
+  const sw0=X(o.swept[0]), sw1=X(o.swept[1]);
+  if (o.Mr>0){ ctx.fillStyle="rgba(34,211,238,.20)"; ctx.beginPath(); ctx.moveTo(sw0,yTopAt(o.swept[0])); ctx.lineTo(sw1,yTopAt(o.swept[1])); ctx.lineTo(sw1,yTopAt(o.swept[1])+Hpx*0.35); ctx.lineTo(sw0,yTopAt(o.swept[0])+Hpx*0.35); ctx.fill(); const r=SVL.rng(3); ctx.fillStyle="rgba(125,230,255,.75)"; for(let i=0;i<(sw1-sw0)*3;i++){ const x=sw0+r()*(sw1-sw0), xm=(x-w/2)/(w/2-20)*halfW; ctx.fillRect(x, yTopAt(xm)+r()*Hpx*0.35,1.6,1.6);} }
+  // dissolved fingers below the plume
+  const tot=o.Ms+o.Mr+o.Md+o.Mm||1;
+  const fl = Math.min(1, Math.sqrt(o.Md/(tot*0.25)+o.Mm/(tot*0.25)));
+  if (fl>0.01){ const n=Math.max(6, Math.floor((sw1-sw0)/9)); const r=SVL.rng(8); for(let i=0;i<n;i++){ const x=sw0+(i+0.5)/n*(sw1-sw0), xm=(x-w/2)/(w/2-20)*halfW; const L0=Hpx*(0.25+0.75*fl)*(0.5+0.5*r()); const gr=ctx.createLinearGradient(0,yTopAt(xm)+Hpx*0.2,0,yTopAt(xm)+Hpx*0.2+L0); gr.addColorStop(0,"rgba(167,139,250,.85)"); gr.addColorStop(1,"rgba(167,139,250,0)"); ctx.fillStyle=gr; ctx.beginPath(); ctx.ellipse(x, yTopAt(xm)+Hpx*0.2+L0/2, 2.2+r()*1.5, L0/2, 0,0,7); ctx.fill(); } }
+  // mineral
+  if (o.Mm/tot>0.001){ const r=SVL.rng(13); ctx.fillStyle="#f59e0b"; const n=Math.min(600, Math.floor(o.Mm/tot*4000)); for(let i=0;i<n;i++){ const x=sw0+r()*(sw1-sw0), xm=(x-w/2)/(w/2-20)*halfW; ctx.fillRect(x, yTopAt(xm)+Hpx*(0.3+0.7*r()), 2.2, 2.2);} }
+  // mobile plume (NC profile, shifted & spread)
+  if (o.Vm>0 && o.rmax>1){
+    const lam=o.lam, Hm=P.H.get();
+    const Vpre = o.Vm; const phi=P.phi.get();
+    ctx.beginPath(); const pts=[];
+    for(let i=0;i<=160;i++){ const rr=-o.rmax + 2*o.rmax*i/160, ra=Math.max(Math.abs(rr), 1)/o.spreadF;
+      let hh = (Math.sqrt(lam*Vpre/(Math.PI*phi*Hm*ra*ra))-1)/(lam-1); hh=SVL.clamp(hh,0,1);
+      if (o.spreadF>1) hh = Math.min(hh, 1/o.spreadF**1.2);
+      const xm=o.xc+rr; pts.push([X(xm), yTopAt(xm)+hh*Hpx]); }
+    ctx.moveTo(X(o.xc-o.rmax), yTopAt(o.xc-o.rmax)); pts.forEach(p=>ctx.lineTo(p[0],p[1])); ctx.lineTo(X(o.xc+o.rmax), yTopAt(o.xc+o.rmax));
+    for(let i=160;i>=0;i--){ const xm=o.xc-o.rmax+2*o.rmax*i/160; ctx.lineTo(X(xm), yTopAt(xm)); }
+    ctx.closePath(); const gr=ctx.createLinearGradient(0,yTopAt(0),0,yTopAt(0)+Hpx); gr.addColorStop(0,"#22d3ee"); gr.addColorStop(1,"#1e5fd0"); ctx.fillStyle=gr; SVL.glow(ctx,"#22d3ee",18); ctx.fill(); SVL.noGlow(ctx);
+    ctx.strokeStyle="#9af3ff"; ctx.lineWidth=1.2; ctx.beginPath(); pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.stroke();
+  }
+  ctx.restore();
+  poly(0,Hpx); ctx.strokeStyle="#e8eeff"; ctx.lineWidth=1; ctx.stroke();
+  SVL.label(ctx,"saline aquifer (sandstone)",w-10,yAt(halfW,Hpx-10),{align:"right",size:11,color:"#f0c987",bold:true});
+  // basement
+  poly(Hpx,h); ctx.fillStyle="#10141f"; ctx.fill();
+  // injector
+  const wx=X(0); ctx.strokeStyle="#e8eeff"; ctx.lineWidth=4; ctx.beginPath(); ctx.moveTo(wx,top-10); ctx.lineTo(wx,yTopAt(0)+Hpx); ctx.stroke();
+  ctx.fillStyle="#e8eeff"; ctx.fillRect(wx-10,top-18,20,8);
+  if (o.tq<=R.tinj){ ctx.fillStyle="#19d3f5"; for(let k=0;k<4;k++){ const yy=yTopAt(0)+Hpx*(0.2+0.2*k); ctx.beginPath(); ctx.moveTo(wx+4,yy); ctx.lineTo(wx+12,yy-4); ctx.lineTo(wx+12,yy+4); ctx.fill(); ctx.beginPath(); ctx.moveTo(wx-4,yy); ctx.lineTo(wx-12,yy-4); ctx.lineTo(wx-12,yy+4); ctx.fill(); } }
+  SVL.label(ctx,o.tq<=R.tinj?"INJECTING":"POST-INJECTION",wx,top-28,{align:"center",bold:true,serif:true,size:12,bg:o.tq<=R.tinj?"rgba(19,166,196,.28)":"rgba(47,208,138,.25)",border:true});
+  // depth annotations & scale
+  SVL.label(ctx,SVL.fmt(P.depth.get(),0)+" m",wx+8,yTopAt(0)-8,{size:11});
+  const sbar = SVL.niceTicks(0,halfW*0.4,2)[1]||1000; ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(14,h-16); ctx.lineTo(14+X(sbar)-X(0),h-16); ctx.stroke();
+  SVL.label(ctx,SVL.fmt(sbar/1000,1)+" km · vertical exaggeration ≈"+SVL.fmt((Hpx/P.H.get())/((w/2-20)/halfW),0)+"×",14,h-28,{size:11});
+  if (P.dip.get()>0) SVL.label(ctx,"up-dip →",w-12,top+14,{align:"right",size:11,color:"#a9b5d6"});
+}
+recompute(); setU(0.55);
+</script>
+</body>
+</html>

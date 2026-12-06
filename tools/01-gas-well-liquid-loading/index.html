@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Gas well liquid loading simulator: Turner/Coleman critical velocity, flow regimes along a horizontal well, depletion and deliquification.">
+<title>Gas Well Liquid Loading</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>
+  #stageWrap{height:600px}
+  .insp{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;font-size:12.5px}
+  .insp div{background:rgba(122,162,255,.06);border:1px solid var(--line);border-radius:10px;padding:6px 9px;color:var(--ink-2)}
+  .insp b{font-family:var(--mono);display:block;font-size:14px;color:var(--ink)}
+  .segctl{display:inline-flex;align-items:center;border:1px solid var(--line-2);border-radius:999px;background:rgba(122,162,255,.06);overflow:hidden}
+  .segctl button{border:0;background:transparent;color:var(--ink);font-size:20px;width:40px;height:36px;cursor:pointer}
+  .segctl span{font-family:var(--mono);font-size:15px;padding:0 12px;min-width:200px;text-align:center;border-left:1px solid var(--line);border-right:1px solid var(--line);line-height:36px}
+  .segctl small{font-size:12px;color:var(--ink-3)}
+  @media (max-width:900px){#stageWrap{height:520px}.insp{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Wellbore</h2><div id="viewSeg"></div></div>
+      <div class="bd" style="padding-bottom:6px">
+        <div class="legend">
+          <span><i style="background:#10203f"></i>gas</span><span><i style="background:#3b82f6"></i>water</span>
+          <span><i style="background:#f59e0b"></i>condensate</span><span><i style="background:#a78bfa"></i>foam</span>
+          <span class="note">motion = local velocity · film ↑ lifting / ↓ falling back · tap the pipe to inspect any depth</span>
+        </div>
+      </div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Animated wellbore schematic"></canvas></div>
+      <div class="bd">
+        <div class="insp" id="insp"></div>
+        <div class="transport sticky" style="margin-top:10px">
+          <div class="segctl" title="Move the inspection point up or down the well"><button id="sMinus" aria-label="shallower">↑</button><span id="sLbl">—</span><button id="sPlus" aria-label="deeper">↓</button></div>
+          <div id="speedSeg"></div>
+          <button class="btn primary" id="bPlay">▶ Play</button>
+          <button class="btn" id="bPause">❚❚ Pause</button>
+          <button class="btn" id="bShut">■ Shut in</button>
+          <button class="btn" id="bReset">↺ Reset</button>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="hd"><h2>Velocity profile along the well</h2><span class="note">current state</span></div>
+      <div class="bd"><div id="chProf" style="height:240px"></div>
+        <p class="note">Where the gas velocity drops below the critical (droplet-lifting) velocity, liquid films reverse and fall back. Loading starts at the bottom of the vertical section, where the pressure is highest and the gas velocity lowest.</p>
+      </div>
+    </div>
+  </section>
+
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Status</h2><span class="chip" id="state">Flowing</span></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card"><div class="hd"><h2>Production history</h2></div><div class="bd">
+      <div id="chRate" style="height:210px"></div><div style="height:10px"></div><div id="chP" style="height:210px"></div></div></div>
+  </aside>
+
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Critical velocity (Turner et al., 1969; Coleman et al., 1991)</summary>
+      <p>A liquid droplet is lifted when the gas drag exceeds its weight. Turner's droplet model gives the minimum gas velocity (field units, σ in dyn/cm, ρ in lbm/ft³):</p>
+      <code class="eq">v_c = K · σ^0.25 · (ρ_L − ρ_g)^0.25 / ρ_g^0.5      K = 1.912 (Turner, +20 %) · 1.593 (Coleman)</code>
+      <code class="eq">q_c [MMscf/d] = 3.067 · p · v_c · A / (T · z)      ρ_g = 2.7 · γ_g · p / (z · T)</code>
+      <p>The simulator evaluates v_g/v_c in each of the 64 segments and classifies the local regime: annular-mist (≥1.2), transition (1.0–1.2), churn / film reversal (0.6–1.0), slug (&lt;0.6), bubbly inside an accumulated liquid column, and stratified in the lateral.</p></details>
+    <details class="theory"><summary>Coupled reservoir–wellbore model</summary>
+      <ul><li>Inflow: back-pressure equation q = C (p̄² − p_wf²)ⁿ.</li>
+      <li>Reservoir depletion: volumetric p/z material balance, z-factor from Papay with Sutton pseudo-criticals.</li>
+      <li>Wellbore: segment-by-segment pressure march from wellhead to heel (gravity + Jain friction factor), plus the hydrostatic head of accumulated liquid.</li>
+      <li>Liquid inventory: liquid enters at the liquid-gas ratio; the fraction lifted depends on v_g/v_c at the most critical point; the rest accumulates, first as a stratified layer in the lateral, then as a column in the build section and vertical.</li>
+      <li>Shut-in: liquid partially re-imbibes into the formation, reproducing the familiar intermittent "shut-in / reopen" cycle.</li>
+      <li>Foam (surfactant) is represented by an effective reduction of the critical velocity (×0.55); a velocity string by the tubing-ID selector.</li></ul>
+      <p class="note">Indicative holdup values are not from a mechanistic multiphase correlation. Use OLGA / LedaFlow / Prosper-class tools for design.</p></details>
+  </div></section>
+</main>
+
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Gas Well Liquid Loading", sub: "Turner / Coleman critical velocity · regimes along a horizontal well · depletion & deliquification", domain: "Oil & Gas · Production", root: "../.." });
+const NSEG = 64;
+const P = {}; // parameters
+const ctl = SVL.$("#ctl");
+function grp(t){ const f = SVL.el("fieldset"); f.appendChild(SVL.el("legend",{class:"grp"},t)); ctl.appendChild(f); return f; }
+let g = grp("Reservoir");
+P.pi  = SVL.slider(g,{label:"Initial reservoir pressure",min:1000,max:6000,step:50,value:3200,unit:"psia",dec:0,onInput:reset});
+P.G   = SVL.slider(g,{label:"Gas initially in place",min:2,max:60,step:1,value:12,unit:"Bscf",dec:0,onInput:reset});
+P.C   = SVL.slider(g,{label:"Deliverability C (×10⁻³)",min:1,max:30,step:0.5,value:8,unit:"Mscf/d/psi²ⁿ",dec:1});
+g = grp("Well");
+P.tvd = SVL.slider(g,{label:"Kick-off (vertical) depth",min:3000,max:12000,step:100,value:7000,unit:"ft",dec:0,onInput:reset});
+P.lat = SVL.slider(g,{label:"Lateral length",min:0,max:8000,step:100,value:3000,unit:"ft",dec:0,onInput:reset});
+const idWrap = SVL.el("div",{class:"ctl"},`<label><span>Tubing ID</span></label>`); g.appendChild(idWrap);
+P.id = SVL.seg(idWrap,{options:[{value:"1.995",label:"1.995″"},{value:"2.441",label:"2.441″"},{value:"2.992",label:"2.992″"},{value:"4.0",label:"4.0″"}],value:"2.441"});
+P.pwh = SVL.slider(g,{label:"Wellhead (flowing) pressure",min:50,max:1200,step:10,value:350,unit:"psia",dec:0});
+g = grp("Fluids");
+const fw = SVL.el("div",{class:"ctl"},`<label><span>Produced liquid</span></label>`); g.appendChild(fw);
+P.liq = SVL.seg(fw,{options:[{value:"water",label:"Water"},{value:"cond",label:"Condensate"}],value:"water"});
+P.lgr = SVL.slider(g,{label:"Liquid–gas ratio",min:0,max:150,step:1,value:25,unit:"bbl/MMscf",dec:0});
+P.sg  = SVL.slider(g,{label:"Gas specific gravity",min:0.56,max:0.9,step:0.01,value:0.65,dec:2});
+g = grp("Operations");
+const kw = SVL.el("div",{class:"ctl"},`<label><span>Critical-velocity model</span></label>`); g.appendChild(kw);
+P.model = SVL.seg(kw,{options:[{value:"1.912",label:"Turner +20%"},{value:"1.593",label:"Coleman"}],value:"1.912"});
+const fo = SVL.el("div",{class:"ctl"},`<label><span>Foam / surfactant injection</span></label>`); g.appendChild(fo);
+P.foam = SVL.seg(fo,{options:[{value:"off",label:"Off"},{value:"on",label:"On"}],value:"off"});
+
+/* ---------------- PVT ---------------- */
+function zFactor(p, TR, sg){
+  const Tpc = 169.2 + 349.5*sg - 74*sg*sg, Ppc = 756.8 - 131*sg - 3.6*sg*sg;
+  const Tpr = TR/Tpc, Ppr = p/Ppc;
+  return Math.max(0.3, 1 - 3.52*Ppr/Math.pow(10,0.9813*Tpr) + 0.274*Ppr*Ppr/Math.pow(10,0.8157*Tpr));
+}
+const Tsurf = 80, Tgrad = 1.6/100; // °F, °F/ft
+function liqProps(){ const foam = P.foam.get()==="on"; return P.liq.get()==="water" ? {rho:67, sig:60, sg:1.07, col: foam?"#a78bfa":"#3b82f6", foam} : {rho:45, sig:20, sg:0.72, col: foam?"#a78bfa":"#f59e0b", foam}; }
+
+/* ---------------- geometry ---------------- */
+let geo;
+function buildGeo(){
+  const Dv = P.tvd.get(), Lb = 900, Rc = Lb/(Math.PI/2), Ll = P.lat.get();
+  const Ltot = Dv + Lb + Ll;
+  const segs = [];
+  for(let i=0;i<NSEG;i++){
+    const s0 = Ltot*i/NSEG, s1 = Ltot*(i+1)/NSEG, sm = (s0+s1)/2;
+    segs.push(Object.assign({i, s0, s1, sm, L:s1-s0}, traj(sm)));
+  }
+  function traj(s){
+    if(s<=Dv) return {inc:0, tvd:s, hd:0, part:"v"};
+    if(s<=Dv+Lb){ const th=(s-Dv)/Rc; return {inc:th*180/Math.PI, tvd:Dv+Rc*Math.sin(th), hd:Rc*(1-Math.cos(th)), part:"b"}; }
+    return {inc:90, tvd:Dv+Rc, hd:Rc+(s-Dv-Lb), part:"l"};
+  }
+  geo = {Dv, Lb, Rc, Ll, Ltot, segs, traj};
+}
+
+/* ---------------- state ---------------- */
+let S;
+function reset(){
+  buildGeo();
+  const TR = Tsurf + Tgrad*(geo.Dv+geo.Rc) + 460;
+  S = { t:0, Gp:0, pr:P.pi.get(), V:0, q:0, pwf:0, shut:false, dead:false, hist:[], prof:[], zi:zFactor(P.pi.get(),TR,P.sg.get()), TR, lastHist:-99, crit:1, E:1, qL:0, liquidHead:0 };
+  solve(0);
+  S.hist.push([0, S.q/1000, S.qc, S.pr, S.pwf]);
+  if (typeof parts !== "undefined") seedParts();
+  updateCharts(); updateUI();
+}
+function prFromGp(){
+  const target = (P.pi.get()/S.zi)*(1 - S.Gp/(P.G.get()*1e6)); // Gp in Mscf, G in Bscf -> Mscf
+  if (target<=0) return 14.7;
+  let lo=14.7, hi=P.pi.get();
+  for(let k=0;k<50;k++){ const m=(lo+hi)/2; (m/zFactor(m,S.TR,P.sg.get()) > target) ? hi=m : lo=m; }
+  return (lo+hi)/2;
+}
+/* liquid placement: lateral layer then column from the bottom of the build up */
+function liquidLayout(V){
+  const D = +P.id.get()/12, A = Math.PI*D*D/4, cap = A*0.1781; // bbl/ft
+  const latCap = geo.Ll*cap*0.25;
+  const inLat = Math.min(V, latCap), rest = Math.max(0, V - latCap);
+  const colLen = rest/cap; // MD ft of column, from heel upward
+  const sHeel = geo.Dv + geo.Lb;
+  const sTop = Math.max(0, sHeel - colLen);
+  return {A, D, cap, latFrac: geo.Ll>0 ? inLat/(geo.Ll*cap) : 0, sTop, sHeel, colLen};
+}
+/* pressure march for a given gas rate q [Mscf/d]; returns pwf at heel and segment states */
+function march(q, fill){
+  const lp = liqProps(), sg=P.sg.get(), D=fill.D, A=fill.A, K=+P.model.get()*(lp.foam?0.55:1);
+  let p = P.pwh.get(); const out=[];
+  const eps = 0.0006/12;
+  for(const sgm of geo.segs){
+    const TR = Tsurf + Tgrad*sgm.tvd + 460;
+    const z = zFactor(p,TR,sg);
+    const rhog = 2.7*sg*p/(z*TR);
+    // local gas rate: full in vertical/build; decreasing toward the toe in the lateral
+    let ql = q; if (sgm.part==="l" && geo.Ll>0) ql = q*(1 - (sgm.sm - geo.Dv - geo.Lb)/geo.Ll);
+    const Bg = 0.02827*z*TR/p;
+    const vg = ql*1000*Bg/(A*86400);
+    const vc = K*Math.pow(lp.sig,0.25)*Math.pow(lp.rho-rhog,0.25)/Math.sqrt(rhog);
+    const qc = 3.067*p*vc*A/(TR*z); // MMscf/d
+    const inCol = sgm.part!=="l" && sgm.sm >= fill.sTop && fill.colLen>0;
+    const qLft3 = P.lgr.get()*ql/1000*5.615/86400; // ft3/s
+    const lam = qLft3/(qLft3 + vg*A + 1e-9);
+    const r = vg/Math.max(vc,1e-6);
+    let regime, H;
+    if (inCol){ regime="BUBBLY"; H=0.8; }
+    else if (sgm.part==="l"){ regime = r>=1 ? "STRATIFIED-WAVY" : "STRATIFIED"; H = Math.min(0.6, Math.max(fill.latFrac, lam*3)); }
+    else if (r>=1.2){ regime="ANNULAR"; H=Math.min(1,lam*(1+2/(r*r))); }
+    else if (r>=1.0){ regime="TRANSITION"; H=Math.min(1,lam*3+0.02); }
+    else if (r>=0.6){ regime="CHURN"; H=Math.min(1,lam*3+0.3*(1-r)+0.04); }
+    else { regime="SLUG"; H=Math.min(1,lam*3+0.25+0.3*(0.6-r)); }
+    if (q<=0 && !inCol) { regime = sgm.part==="l" ? "STRATIFIED" : "STATIC GAS"; H = sgm.part==="l"? fill.latFrac : 0; }
+    const rhoL = lp.foam ? lp.rho*0.45 : lp.rho;
+    // gravity uses the no-slip mixture; slip/fall-back is represented explicitly by the accumulated liquid inventory
+    const rhoM = inCol ? 0.85*rhoL : rhog*(1-lam) + rhoL*lam;
+    const Re = 1488*rhog*Math.abs(vg)*D/0.015;
+    const f = Re>2000 ? Math.pow(1.14 - 2*Math.log10(eps/D + 21.25/Math.pow(Re,0.9)), -2) : 64/Math.max(Re,1);
+    const cos = Math.cos(sgm.inc*Math.PI/180);
+    const dp = sgm.L*(rhoM*cos + f*rhog*vg*vg/(2*32.174*D))/144;
+    out.push({p, TR, z, rhog, vg, vc, qc, r, regime, H, lam, inCol});
+    p += dp;
+  }
+  return {pwf:p, segs:out};
+}
+function solve(){
+  S.pr = prFromGp();
+  const fill = liquidLayout(S.V);
+  const C = P.C.get()*1e-3, n = 0.8;
+  if (S.shut){ const m = march(0, fill); S.q=0; S.pwf=m.pwf; S.seg=m.segs; S.fill=fill; finish(); return; }
+  const ipr = pwf => pwf>=S.pr ? 0 : C*Math.pow(S.pr*S.pr - pwf*pwf, n);
+  // find q where q = IPR(pwf(q))
+  const f = q => q - ipr(march(q, fill).pwf);
+  let lo=0, hi=Math.max(1, ipr(P.pwh.get()));
+  if (f(lo)>=0 || ipr(march(0,fill).pwf)<=0){ S.q=0; }
+  else { for(let k=0;k<36;k++){ const m=(lo+hi)/2; f(m)>0 ? hi=m : lo=m; } S.q=(lo+hi)/2; }
+  const m = march(S.q, fill); S.pwf=m.pwf; S.seg=m.segs; S.fill=fill;
+  finish();
+  function finish(){
+    // most critical point: lowest v/vc above the liquid column (vertical+build)
+    let crit = Infinity, ci=-1;
+    S.seg.forEach((s,i)=>{ const gs=geo.segs[i]; if(gs.part!=="l" && !s.inCol && s.r<crit){crit=s.r;ci=i;} });
+    S.crit = isFinite(crit)?crit:0; S.critIdx=ci;
+    const bot = S.seg[ci>=0?ci:0];
+    S.qc = bot ? bot.qc : 0;
+  }
+}
+function step(days){
+  if (S.dead && !S.shut) { S.t+=days; return; }
+  const sub = Math.max(1, Math.ceil(days/1)); const dt = days/sub;
+  for(let k=0;k<sub;k++){
+    solve();
+    if (S.shut){ S.V = Math.max(0, S.V*(1-0.06*dt)); S.qL=0; }
+    else {
+      const qL = P.lgr.get()*S.q/1000; // bbl/d
+      const E = SVL.clamp((S.crit-0.7)/0.5, 0, 1);
+      S.E=E; S.qL = qL*E + S.V*E*0.15;
+      S.V = Math.max(0, S.V + (qL*(1-E) - S.V*E*0.15)*dt);
+      S.Gp += S.q*dt;
+      if (S.q < 30) { S.deadDays = (S.deadDays||0)+dt; if (S.deadDays>20) S.dead = true; } else S.deadDays = 0;
+    }
+    S.t += dt;
+  }
+  if (S.t - S.lastHist >= Math.max(1, speed/8)) { S.hist.push([S.t, S.q/1000, S.shut?null:S.qc, S.pr, S.pwf]); S.lastHist=S.t; if (S.hist.length>3000) S.hist.splice(0, S.hist.length-3000); }
+}
+
+/* ---------------- UI ---------------- */
+let speed = 30, sel = 36, view = "transparent";
+SVL.seg(SVL.$("#viewSeg"),{options:[{value:"schematic",label:"Schematic"},{value:"transparent",label:"Transparent"}],value:"transparent",onChange:v=>{view=v;}});
+SVL.seg(SVL.$("#speedSeg"),{options:[{value:"5",label:"5 d/s"},{value:"30",label:"30 d/s"},{value:"120",label:"120 d/s"},{value:"500",label:"500 d/s"}],value:"30",onChange:v=>speed=+v});
+SVL.$("#sMinus").onclick=()=>{sel=Math.max(1,sel-1);updateUI();};
+SVL.$("#sPlus").onclick=()=>{sel=Math.min(NSEG,sel+1);updateUI();};
+const loop = SVL.loop(dt=>{ step(dt*speed); tick(dt); });
+SVL.$("#bPlay").onclick=()=>{ if(S.dead && !S.shut){S.dead=false;S.deadDays=0;} loop.play(); };
+SVL.$("#bPause").onclick=()=>loop.pause();
+SVL.$("#bShut").onclick=()=>{ S.shut=!S.shut; if(!S.shut){S.dead=false;S.deadDays=0;} SVL.$("#bShut").textContent = S.shut ? "▶ Reopen" : "■ Shut in"; SVL.$("#bShut").classList.toggle("on",S.shut); solve(); updateUI(); };
+SVL.$("#bReset").onclick=()=>{ S.shut=false; SVL.$("#bShut").textContent="■ Shut in"; SVL.$("#bShut").classList.remove("on"); reset(); };
+[P.C,P.pwh,P.lgr,P.sg].forEach(s=>s.input.addEventListener("input",()=>{solve();updateUI();updateCharts();}));
+[P.id,P.liq,P.model,P.foam].forEach(s=>s.el.addEventListener("click",()=>setTimeout(()=>{solve();updateUI();updateCharts();},0)));
+
+const chRate = SVL.Chart(SVL.$("#chRate"),{xLabel:"time [days]",yLabel:"gas rate [MMscf/d]",file:"rate-history",directLabels:true});
+const chP = SVL.Chart(SVL.$("#chP"),{xLabel:"time [days]",yLabel:"pressure [psia]",file:"pressure-history",directLabels:true});
+const chProf = SVL.Chart(SVL.$("#chProf"),{xLabel:"measured depth [ft]",yLabel:"velocity [ft/s]",file:"velocity-profile",yMin:0});
+function updateCharts(){
+  const h=S.hist;
+  chRate.set({series:[{name:"gas rate",color:SVL.COLORS[0],data:h.map(r=>[r[0],r[1]])},{name:"critical rate",color:SVL.COLORS[1],dash:[6,4],data:h.filter(r=>r[2]!==null).map(r=>[r[0],r[2]])}], yMin:0});
+  chP.set({series:[{name:"reservoir p̄",color:SVL.COLORS[2],data:h.map(r=>[r[0],r[3]])},{name:"p_wf (heel)",color:SVL.COLORS[3],data:h.map(r=>[r[0],r[4]])}], yMin:0});
+  chProf.set({series:[{name:"gas velocity v_g",color:SVL.COLORS[0],data:S.seg.map((s,i)=>[geo.segs[i].sm,s.inCol?0:s.vg])},{name:"critical v_c",color:SVL.COLORS[1],dash:[6,4],data:S.seg.map((s,i)=>[geo.segs[i].sm,s.vc])}],
+    bands:S.fill.colLen>0?[{x0:S.fill.sTop,x1:S.fill.sHeel,color:"rgba(59,130,246,.15)",label:"liquid column"}]:[],
+    vlines:[{x:geo.Dv,label:"KOP"},{x:geo.Dv+geo.Lb,label:"heel"}], points:[{x:geo.segs[sel-1].sm,y:S.seg[sel-1].inCol?0:S.seg[sel-1].vg,label:"seg "+sel,color:"#e8eeff"}]});
+}
+function updateUI(){
+  { const gs=geo.segs[sel-1]; SVL.$("#sLbl").innerHTML = SVL.fmt(gs.sm,0)+" ft <small>MD · "+(gs.part==="v"?"vertical":gs.part==="b"?"build "+SVL.fmt(gs.inc,0)+"°":"lateral")+"</small>"; }
+  const st = SVL.$("#state");
+  let label="Flowing — unloaded", cls="good";
+  if (S.shut){label="Shut in";cls="warn";}
+  else if (S.dead){label="Loaded up — dead";cls="bad";}
+  else if (S.crit<1){label="Loading";cls="bad";}
+  else if (S.crit<1.2){label="Near critical";cls="warn";}
+  st.textContent=label; st.className="chip "+cls;
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Time",v:SVL.fmt(S.t/365.25,2),u:"yr"},
+    {k:"Gas rate",v:SVL.fmt(S.q/1000,2),u:"MMscf/d",cls:S.crit<1?"bad":"good"},
+    {k:"Critical rate",v:SVL.fmt(S.qc,2),u:"MMscf/d"},
+    {k:"v_g / v_c (min)",v:SVL.fmt(S.crit,2),cls:S.crit<1?"bad":S.crit<1.2?"warn":"good"},
+    {k:"Reservoir p̄",v:SVL.fmt(S.pr,0),u:"psia"},
+    {k:"p_wf heel",v:SVL.fmt(S.pwf,0),u:"psia"},
+    {k:"Liquid in well",v:SVL.fmt(S.V,1),u:"bbl",cls:S.V>5?"warn":""},
+    {k:"Liquid column",v:SVL.fmt(S.fill.colLen,0),u:"ft MD"},
+    {k:"Recovery",v:SVL.fmt(100*S.Gp/(P.G.get()*1e6),1),u:"% GIIP"},
+    {k:"Cum. gas",v:SVL.fmt(S.Gp/1e6,2),u:"Bscf"}]);
+  const s = S.seg[sel-1], gsg = geo.segs[sel-1];
+  SVL.$("#insp").innerHTML = [
+    ["Segment MD",SVL.fmt(gsg.sm,0)+" ft"],["TVD · incl.",SVL.fmt(gsg.tvd,0)+" ft · "+SVL.fmt(gsg.inc,0)+"°"],["Pressure",SVL.fmt(s.p,0)+" psia"],["Temperature",SVL.fmt(s.TR-460,0)+" °F"],
+    ["Gas velocity",s.inCol?"in liquid":SVL.fmt(s.vg,2)+" ft/s"],["Critical velocity",SVL.fmt(s.vc,2)+" ft/s"],["Regime",s.regime],["Holdup (indic.)",SVL.fmt(100*s.H*0.93,1)+"–"+SVL.fmt(100*s.H*1.07,1)+" %"]
+  ].map(r=>`<div>${r[0]}<b>${r[1]}</b></div>`).join("");
+}
+let uiT=0;
+function tick(dt){ uiT+=dt; if(uiT>0.25){uiT=0; updateUI(); updateCharts();} }
+
+/* ---------------- drawing ---------------- */
+const cv = SVL.$("#stage");
+let L = null; // layout
+function layout(w,h){
+  const top=50, left=Math.max(90, w*0.22), pipe= Math.max(22, Math.min(34, w*0.055));
+  const rpx = Math.min(70, h*0.12);
+  const latPx = geo.Ll>0 ? Math.max(60, Math.min(w - left - 40 - rpx, w*0.48)) : 0;
+  const vertPx = h - top - 90 - rpx;
+  return {top,left,pipe,rpx,latPx,vertPx};
+}
+function md2xy(s){ // drawing coordinates (not to scale)
+  const {top,left,rpx,latPx,vertPx}=L;
+  if (s<=geo.Dv) return {x:left, y:top + s/geo.Dv*vertPx, a:Math.PI/2};
+  if (s<=geo.Dv+geo.Lb){ const th=(s-geo.Dv)/geo.Lb*Math.PI/2; return {x:left + rpx*(1-Math.cos(th)), y: top+vertPx + rpx*Math.sin(th), a:Math.PI/2 - th}; }
+  const u = geo.Ll>0 ? (s-geo.Dv-geo.Lb)/geo.Ll : 0;
+  return {x:left + rpx + u*latPx, y:top+vertPx+rpx, a:0};
+}
+function pathMD(ctx, s0, s1){ ctx.beginPath(); const n=Math.max(2,Math.ceil((s1-s0)/(geo.Ltot/300))); for(let k=0;k<=n;k++){ const p=md2xy(s0+(s1-s0)*k/n); k?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);} }
+const REG_COL = {"ANNULAR":"#19d3f5","TRANSITION":"#f5b53d","CHURN":"#f08a3c","SLUG":"#ff5d6c","BUBBLY":"#3b82f6","STRATIFIED":"#5b7bd6","STRATIFIED-WAVY":"#8aa6f0","STATIC GAS":"#3a4766"};
+let parts=[]; const rr = SVL.rng(42);
+function seedParts(){ parts=[]; for(let i=0;i<300;i++) parts.push({s:rr()*geo.Ltot, u:rr()*2-1, k:rr()}); }
+let filmPhase = 0;
+const stg = SVL.canvas(cv, draw);
+function draw(st){
+  const ctx=st.ctx, w=st.w, h=st.h; if(!S) return;
+  L = layout(w,h);
+  ctx.clearRect(0,0,w,h);
+  // formations (transparent mode)
+  if (view==="transparent"){
+    const bands=[["#141b30",0],["#171f37",0.25],["#1a233d",0.5],["#1d2743",0.75]];
+    bands.forEach((b,i)=>{ ctx.fillStyle=b[0]; const y0=L.top+b[1]*L.vertPx, y1 = i<3? L.top+bands[i+1][1]*L.vertPx : h; ctx.fillRect(0,y0,w,y1-y0); SVL.speckle(ctx,0,y0,w,y1-y0,"rgba(160,180,230,.10)",0.0025,i+3); });
+    // reservoir
+    const ry = L.top+L.vertPx+L.rpx; ctx.fillStyle="#4a3a22"; ctx.fillRect(0, ry-L.pipe*1.6, w, L.pipe*3.2); SVL.speckle(ctx,0,ry-L.pipe*1.6,w,L.pipe*3.2,"rgba(255,210,140,.28)",0.01,11);
+    SVL.label(ctx,"gas reservoir",w-10,ry+L.pipe*1.6-9,{align:"right",size:11,color:"#f0c987"});
+  }
+  SVL.label(ctx,"Not to scale",12,16,{size:12,color:"#a9b5d6"});
+  // casing / wall
+  const lp = liqProps();
+  ctx.lineCap="butt"; ctx.lineJoin="round";
+  pathMD(ctx,0,geo.Ltot); ctx.strokeStyle="#3a4766"; ctx.lineWidth=L.pipe+8; ctx.stroke();
+  pathMD(ctx,0,geo.Ltot); ctx.strokeStyle="#7b8db8"; ctx.lineWidth=L.pipe+3; ctx.stroke();
+  // pipe interior coloured per segment
+  S.seg.forEach((s,i)=>{
+    const gsg=geo.segs[i];
+    pathMD(ctx,gsg.s0,gsg.s1+1);
+    ctx.lineWidth=L.pipe-2;
+    ctx.strokeStyle = view==="schematic" ? REG_COL[s.regime] : (s.inCol ? lp.col : "#10203f");
+    ctx.stroke();
+  });
+  // lateral stratified layer
+  if (geo.Ll>0 && view==="transparent"){
+    const fr = SVL.clamp(Math.max(S.fill.latFrac, 0.04 + 0.02*Math.sin(filmPhase*0.3)),0,0.9);
+    const th = (L.pipe-2)*fr; const y = md2xy(geo.Dv+geo.Lb).y + (L.pipe-2)/2 - th/2;
+    ctx.strokeStyle=lp.col; ctx.lineWidth=th; ctx.beginPath();
+    const x0=md2xy(geo.Dv+geo.Lb).x, x1=md2xy(geo.Ltot).x;
+    for(let x=x0;x<=x1;x+=4){ const yy=y+Math.sin(x*0.08+filmPhase*2)*Math.min(2,th*0.3); x===x0?ctx.moveTo(x,yy):ctx.lineTo(x,yy); } ctx.stroke();
+  }
+  // wall films with moving dashes (direction = lifting / falling back)
+  if (view==="transparent" && !S.shut){
+    S.seg.forEach((s,i)=>{
+      const gsg=geo.segs[i]; if (gsg.part==="l" || s.inCol) return;
+      const up = s.r>=1;
+      [-1,1].forEach(side=>{
+        ctx.save(); ctx.beginPath(); const n=6;
+        for(let k=0;k<=n;k++){ const p=md2xy(gsg.s0+(gsg.s1-gsg.s0)*k/n); const nx=Math.cos(p.a+Math.PI/2)*side*(L.pipe/2-3), ny=Math.sin(p.a+Math.PI/2)*side*(L.pipe/2-3); k?ctx.lineTo(p.x+nx,p.y+ny):ctx.moveTo(p.x+nx,p.y+ny); }
+        ctx.strokeStyle=lp.col; ctx.globalAlpha=SVL.clamp(0.35+s.H*4,0.35,1); ctx.lineWidth=2.5; ctx.setLineDash([5,7]);
+        ctx.lineDashOffset = (up?1:-1)*filmPhase*30*Math.min(2,Math.abs(s.r-1)+0.3);
+        ctx.stroke(); ctx.restore();
+      });
+    });
+  }
+  // particles
+  if (view==="transparent"){
+    parts.forEach(p=>{
+      const xy=md2xy(p.s); const nx=Math.cos(xy.a+Math.PI/2), ny=Math.sin(xy.a+Math.PI/2);
+      const off = p.u*(L.pipe/2-6);
+      const idx = Math.min(NSEG-1, Math.floor(p.s/geo.Ltot*NSEG)); const s=S.seg[idx];
+      if (s.inCol){ ctx.fillStyle="rgba(255,255,255,.85)"; ctx.beginPath(); ctx.arc(xy.x+nx*off, xy.y+ny*off, 1.8+p.k*1.6, 0, 7); ctx.fill(); }
+      else { ctx.fillStyle=lp.col; ctx.globalAlpha=0.75; ctx.fillRect(xy.x+nx*off-1, xy.y+ny*off-1, 2.2, 2.2); ctx.globalAlpha=1; }
+    });
+  }
+  // labels
+  const surf=md2xy(0), kop=md2xy(geo.Dv), heel=md2xy(geo.Dv+geo.Lb), toe=md2xy(geo.Ltot);
+  SVL.label(ctx,"0 ft",surf.x-L.pipe/2-12,surf.y,{align:"right",size:13});
+  SVL.label(ctx,SVL.fmt(geo.Dv/2,0)+" ft",surf.x-L.pipe/2-12,md2xy(geo.Dv/2).y,{align:"right",size:13});
+  SVL.label(ctx,SVL.fmt(geo.Dv,0)+" ft",kop.x-L.pipe/2-12,kop.y,{align:"right",size:13});
+  SVL.label(ctx,SVL.fmt(geo.Ltot,0)+" ft MD · 90°",Math.max(toe.x,heel.x+60),toe.y+L.pipe/2+26,{align:"right",size:13});
+  // wellhead
+  ctx.fillStyle="#e8eeff"; ctx.fillRect(surf.x-L.pipe/2-10,L.top-22,L.pipe+20,10); ctx.fillRect(surf.x-4,L.top-34,8,14);
+  SVL.label(ctx,"p_wh "+SVL.fmt(P.pwh.get(),0)+" psia",surf.x+L.pipe/2+14,L.top-24,{size:12,bold:true});
+  // gas flow arrow out
+  if(!S.shut && S.q>0){ ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(surf.x+4,L.top-28); ctx.lineTo(surf.x+40,L.top-28); ctx.stroke(); ctx.beginPath(); ctx.moveTo(surf.x+40,L.top-28); ctx.lineTo(surf.x+33,L.top-32); ctx.lineTo(surf.x+33,L.top-24); ctx.fill(); }
+  // selected segment marker + chip
+  const gsel=geo.segs[sel-1], ssel=S.seg[sel-1];
+  pathMD(ctx,gsel.s0,gsel.s1); ctx.strokeStyle="#e8eeff"; ctx.lineWidth=L.pipe+12; ctx.globalAlpha=0.18; ctx.stroke(); ctx.globalAlpha=1;
+  const m = md2xy(gsel.sm);
+  const cx = gsel.part==="v" ? m.x+L.pipe/2+16 : Math.min(w-150, m.x+10), cy = gsel.part==="v" ? m.y : m.y-L.pipe/2-40;
+  ctx.strokeStyle="#e8eeff"; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(m.x+(gsel.part==="v"?L.pipe/2+2:0), m.y-(gsel.part==="v"?0:L.pipe/2+2)); ctx.lineTo(cx, cy); ctx.stroke();
+  SVL.label(ctx,ssel.regime,cx+4,cy-9,{bold:true,serif:true,size:13,bg:"rgba(19,166,196,.28)",border:true});
+  SVL.label(ctx,"holdup "+SVL.fmt(100*ssel.H*0.93,1)+"–"+SVL.fmt(100*ssel.H*1.07,1)+" %",cx,cy+12,{size:12});
+  SVL.label(ctx,"v_g/v_c "+(ssel.inCol?"—":SVL.fmt(ssel.r,2)),cx,cy+28,{size:12,color:"#a9b5d6"});
+  // inset: whole well (true scale)
+  const iw=Math.min(150,w*0.3), ih=iw*1.05, ix=w-iw-12, iy=12;
+  ctx.fillStyle="rgba(8,13,28,.85)"; ctx.fillRect(ix,iy,iw,ih); ctx.strokeStyle="#e8eeff"; ctx.lineWidth=1.5; ctx.strokeRect(ix,iy,iw,ih);
+  SVL.label(ctx,"WHOLE WELL",ix+iw/2,iy+12,{align:"center",bold:true,serif:true,size:11});
+  const maxD = Math.max(geo.Dv+geo.Rc, geo.Rc+geo.Ll)*1.05, sc=(ih-34)/maxD, ox=ix+30, oy=iy+24;
+  ctx.font="10px system-ui"; ctx.fillStyle="#a9b5d6"; ctx.textAlign="right";
+  SVL.niceTicks(0,maxD,4).forEach(v=>{ if(v>maxD) return; ctx.fillText(v>=1000?(v/1000)+"k":v, ox-4, oy+v*sc+3); });
+  ctx.beginPath(); for(let k=0;k<=100;k++){ const t=geo.traj(geo.Ltot*k/100); const x=ox+t.hd*sc, y=oy+t.tvd*sc; k?ctx.lineTo(x,y):ctx.moveTo(x,y);} ctx.strokeStyle="#e8eeff"; ctx.lineWidth=3; ctx.stroke();
+  const tsel=geo.traj(gsel.sm); ctx.fillStyle="#19d3f5"; ctx.beginPath(); ctx.arc(ox+tsel.hd*sc, oy+tsel.tvd*sc, 3.5,0,7); ctx.fill();
+  // shut-in / dead overlay
+  if (S.shut||S.dead) SVL.label(ctx, S.shut?"SHUT IN — liquid falling back to formation":"WELL LOADED UP — try SHUT IN, foam, smaller tubing or lower p_wh", 12, h-18, {size:12,bold:true,bg:S.shut?"#f5b53d":"#ff5d6c",border:true});
+}
+function animParts(dt){
+  if(!S) return; filmPhase += dt;
+  const pxPerFt = L ? L.vertPx/geo.Dv : 0.06;
+  parts.forEach(p=>{
+    const idx=Math.min(NSEG-1,Math.max(0,Math.floor(p.s/geo.Ltot*NSEG))), s=S.seg[idx], gs=geo.segs[idx];
+    let v; // ft of MD per real second (visual), positive = toward surface
+    if (s.inCol) v = 0.6 + p.k*0.8;
+    else if (S.shut) v = gs.part==="l" ? 0 : -1.5;
+    else if (gs.part==="l") v = s.vg*(0.7+0.3*p.k);
+    else v = (s.vg - s.vc*(0.85+0.3*p.k));
+    p.s -= v*dt*14/pxPerFt*0.07;
+    p.u += (rr()-0.5)*0.08; p.u=SVL.clamp(p.u,-1,1);
+    if (p.s<0){ p.s = geo.Dv*0.9 + rr()*(geo.Ltot-geo.Dv*0.9); }
+    if (p.s>geo.Ltot) p.s = rr()*geo.Ltot;
+  });
+}
+const anim = SVL.loop(dt=>{ animParts(dt); stg.redraw(); });
+// tap to select segment
+cv.addEventListener("click",ev=>{ if(!L) return; const r=cv.getBoundingClientRect(), x=ev.clientX-r.left, y=ev.clientY-r.top; let best=1,bd=1e9; geo.segs.forEach((g,i)=>{const p=md2xy(g.sm); const d=(p.x-x)**2+(p.y-y)**2; if(d<bd){bd=d;best=i+1;}}); if(bd<60*60){sel=best;updateUI();updateCharts();} });
+reset(); anim.play();
+</script>
+</body>
+</html>

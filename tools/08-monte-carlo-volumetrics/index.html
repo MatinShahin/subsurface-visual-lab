@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Probabilistic volumetrics: Monte Carlo STOIIP, GIIP, CO2 storage capacity and geothermal power with P90/P50/P10, tornado and live realisations.">
+<title>Uncertainty · Monte Carlo Volumetrics</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>
+  #stageWrap{height:330px}
+  .prm{display:grid;grid-template-columns:1fr repeat(3,74px);gap:6px;align-items:center;margin-bottom:8px;font-size:13px;color:var(--ink-2)}
+  .prm input{width:100%;font-family:var(--mono);font-size:12.5px;padding:6px 7px;border-radius:8px;border:1px solid var(--line-2);background:var(--bg-2);color:var(--ink)}
+  .prm input:focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 3px rgba(25,211,245,.15)}
+  .prm.hd{font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.12em;color:var(--ink-3)}
+  .pbig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .pbig > div{border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center;background:var(--brand-soft)}
+  .pbig .k{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--ink-2)}
+  .pbig .v{font-family:var(--mono);font-size:clamp(18px,1.6vw,26px);font-weight:700}
+  .pbig .u{font-size:11.5px;color:var(--ink-3)}
+  #tornado{height:240px}
+</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Live realisations</h2><div id="modeSeg"></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Current Monte Carlo realisation as a reservoir block"></canvas></div>
+      <div class="bd"><div class="transport sticky"><button class="btn primary" id="bPlay">▶ Run simulation</button><button class="btn" id="bInst">⚡ Instant</button><span class="note">Samples</span><div id="nSeg"></div><span class="note" id="cnt"></span></div></div>
+    </div>
+    <div class="card"><div class="hd"><h2>Distribution of outcomes</h2><span class="note" id="unitNote"></span></div><div class="bd">
+      <div id="chH" style="height:240px"></div><div style="height:10px"></div><div id="chC" style="height:220px"></div></div></div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Uncertain inputs</h2><div id="distSeg"></div></div><div class="bd"><div id="prms"></div><p class="note">Edit low / best / high. Each input is sampled independently from the chosen distribution.</p></div></div>
+    <div class="card"><div class="hd"><h2>Results</h2><span class="note" id="unitNote2"></span></div><div class="bd"><div class="pbig" id="pbig"></div></div></div>
+    <div class="card"><div class="hd"><h2>Tornado · what matters most</h2></div><div class="bd"><canvas id="tornado" class="grow" style="width:100%;display:block"></canvas><p class="note">Swing in the result when each input moves from low to high while the others stay at best. Spend appraisal money on the top bars first.</p></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Equations by mode</summary>
+      <code class="eq">Oil:  STOIIP [MMstb] = 7758·A[acre]·h[ft]·φ·(1−S_w)/B_o / 10⁶          Reserves = STOIIP·RF</code>
+      <code class="eq">Gas:  GIIP [Bscf] = 43 560·A[acre]·h[ft]·φ·(1−S_w)/B_g / 10⁹          Reserves = GIIP·RF</code>
+      <code class="eq">CO₂:  G [Mt] = A[km²]·10⁶·h[m]·φ·ρ_CO₂·E / 10⁹                         (US DOE / NETL saline formula)</code>
+      <code class="eq">Geothermal: Q = (ρc)_v·A·h·(T_r − T_ref);  P [MWe] = Q·R·η / (F·t)            (USGS volumetric heat-in-place, F = 0.9, t = 30 yr)</code>
+      <p>Convention: <b>P90</b> is the value exceeded with 90 % probability (low case), and <b>P10</b> the value exceeded with only 10 % probability (high case). PERT uses a Beta distribution with shape λ = 4; triangular and uniform are also available. The sampler is seeded and therefore reproducible.</p>
+      <p class="note">Inputs are treated as independent. In reality, porosity and saturation (for example) are correlated, which widens or narrows the spread.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Uncertainty · Monte Carlo Volumetrics", sub: "Probabilistic STOIIP · GIIP · CO₂ capacity · geothermal power — P90 / P50 / P10, tornado, live realisations", domain: "Cross-domain · Uncertainty", root: "../.." });
+const MODES={
+  oil:{label:"Oil",out:"Recoverable oil",unit:"MMstb",color:"#cf800a",fill:"#8a5a2b",
+    p:[["A","Area","acre",800,1500,2600],["h","Net pay","ft",40,70,110],["phi","Porosity","–",0.14,0.2,0.25],["sw","Water saturation","–",0.2,0.3,0.45],["bo","Oil FVF B_o","rb/stb",1.15,1.25,1.4],["rf","Recovery factor","–",0.2,0.3,0.4]],
+    f:v=>7758*v.A*v.h*v.phi*(1-v.sw)/v.bo/1e6*v.rf, inplace:v=>7758*v.A*v.h*v.phi*(1-v.sw)/v.bo/1e6, ipu:"MMstb STOIIP"},
+  gas:{label:"Gas",out:"Recoverable gas",unit:"Bscf",color:"#e9f6ff",fill:"#c9e6ff",
+    p:[["A","Area","acre",1000,2500,4000],["h","Net pay","ft",30,60,100],["phi","Porosity","–",0.1,0.16,0.22],["sw","Water saturation","–",0.2,0.3,0.4],["bg","Gas FVF B_g","rcf/scf",0.0035,0.0045,0.006],["rf","Recovery factor","–",0.6,0.75,0.85]],
+    f:v=>43560*v.A*v.h*v.phi*(1-v.sw)/v.bg/1e9*v.rf, inplace:v=>43560*v.A*v.h*v.phi*(1-v.sw)/v.bg/1e9, ipu:"Bscf GIIP"},
+  co2:{label:"CO₂ storage",out:"Storage capacity",unit:"Mt CO₂",color:"#22d3ee",fill:"#22d3ee",
+    p:[["A","Area","km²",50,120,250],["h","Gross thickness","m",20,50,100],["phi","Porosity","–",0.12,0.2,0.28],["rho","CO₂ density","kg/m³",600,700,750],["E","Efficiency factor E","–",0.005,0.02,0.055]],
+    f:v=>v.A*1e6*v.h*v.phi*v.rho*v.E/1e9, inplace:v=>v.A*1e6*v.h*v.phi*v.rho/1e9, ipu:"Mt pore-volume equivalent"},
+  geo:{label:"Geothermal",out:"Electric potential",unit:"MWe (30 yr)",color:"#f5783c",fill:"#f5783c",
+    p:[["A","Area","km²",5,15,40],["h","Reservoir thickness","m",500,1500,3000],["T","Reservoir temperature","°C",140,180,230],["Tr","Reference temperature","°C",15,40,80],["R","Recovery factor","–",0.05,0.12,0.2],["eta","Conversion efficiency","–",0.08,0.11,0.13]],
+    f:v=>2.7e6*v.A*1e6*v.h*Math.max(0,v.T-v.Tr)*v.R*v.eta/(0.9*30*365.25*86400)/1e6, inplace:v=>2.7e6*v.A*1e6*v.h*Math.max(0,v.T-v.Tr)/1e18, ipu:"EJ heat in place"}
+};
+let mode="oil", dist="pert", N=20000, vals={};
+SVL.seg(SVL.$("#modeSeg"),{options:Object.keys(MODES).map(k=>({value:k,label:MODES[k].label})),value:"oil",onChange:v=>{mode=v;buildInputs();restart(true);}});
+SVL.seg(SVL.$("#distSeg"),{options:[{value:"pert",label:"PERT"},{value:"tri",label:"Triangular"},{value:"uni",label:"Uniform"}],value:"pert",onChange:v=>{dist=v;restart(true);}});
+SVL.seg(SVL.$("#nSeg"),{options:[{value:"5000",label:"5k"},{value:"20000",label:"20k"},{value:"100000",label:"100k"}],value:"20000",onChange:v=>{N=+v;restart(true);}});
+function buildInputs(){
+  const M=MODES[mode]; vals={};
+  SVL.$("#prms").innerHTML=`<div class="prm hd"><span>parameter</span><span>low</span><span>best</span><span>high</span></div>`+M.p.map(p=>`<div class="prm"><span>${p[1]} <span class="muted">[${p[2]}]</span></span>${[3,4,5].map(j=>`<input type="number" step="any" data-k="${p[0]}" data-j="${j-3}" value="${p[j]}" aria-label="${p[1]} ${["low","best","high"][j-3]}">`).join("")}</div>`).join("");
+  M.p.forEach(p=>vals[p[0]]=[p[3],p[4],p[5]]);
+  SVL.$("#prms").querySelectorAll("input").forEach(i=>i.addEventListener("change",()=>{ const a=vals[i.dataset.k]; a[+i.dataset.j]=+i.value; const s=[...a].sort((x,y)=>x-y); vals[i.dataset.k]=[s[0],Math.min(Math.max(a[1],s[0]),s[2]),s[2]]; restart(true); }));
+  SVL.$("#unitNote").textContent=M.out+" ["+M.unit+"]"; SVL.$("#unitNote2").textContent=M.out;
+}
+/* samplers */
+function gammaS(r,k){ if(k<1) return gammaS(r,k+1)*Math.pow(r(),1/k); const d=k-1/3, c=1/Math.sqrt(9*d); for(;;){ let x,v; do{ x=r.normal(); v=1+c*x; }while(v<=0); v=v*v*v; const u=r(); if(u<1-0.0331*x**4 || Math.log(u)<0.5*x*x+d*(1-v+Math.log(v))) return d*v; } }
+function sample(r,[a,m,b]){ if(b<=a) return a;
+  if(dist==="uni") return a+(b-a)*r();
+  if(dist==="tri"){ const u=r(), fc=(m-a)/(b-a); return u<fc? a+Math.sqrt(u*(b-a)*(m-a)) : b-Math.sqrt((1-u)*(b-a)*(b-m)); }
+  const al=1+4*(m-a)/(b-a), be=1+4*(b-m)/(b-a); const x=gammaS(r,al), y=gammaS(r,be); return a+(b-a)*x/(x+y); }
+let rng, res=[], cur=null, running=false;
+function restart(instant){ rng=SVL.rng(2026); res=[]; if(instant){ for(let i=0;i<N;i++) draw1(); finish(); } else { running=true; } }
+function draw1(){ const M=MODES[mode], v={}; for(const k in vals) v[k]=sample(rng,vals[k]); const y=M.f(v); res.push(y); cur=v; cur.y=y; }
+function pct(sorted,q){ const i=(sorted.length-1)*q, lo=Math.floor(i), hi=Math.ceil(i); return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo); }
+function finish(update){
+  const M=MODES[mode]; if(!res.length) return; const s=Float64Array.from(res).sort();
+  const P90=pct(s,0.1), P50=pct(s,0.5), P10=pct(s,0.9), mean=res.reduce((a,b)=>a+b,0)/res.length;
+  const lo=pct(s,0.001), hi=pct(s,0.995), nb=48, bw=(hi-lo)/nb||1, bins=new Array(nb).fill(0);
+  res.forEach(y=>{ const k=Math.floor((y-lo)/bw); if(k>=0&&k<nb) bins[k]++; });
+  chH.set({series:[{name:"realisations",type:"bars",barW:bw,color:M.color==="#e9f6ff"?"#13a6c4":M.color,data:bins.map((c,k)=>[lo+(k+0.5)*bw,c/res.length*100])}],xMin:lo,xMax:hi,yMin:0,
+    vlines:[{x:P90,label:"P90",color:"#e8eeff"},{x:P50,label:"P50",color:"#e8eeff"},{x:P10,label:"P10",color:"#e8eeff"}],legend:false});
+  const step=Math.max(1,Math.floor(s.length/400)); const ex=[]; for(let i=0;i<s.length;i+=step) ex.push([s[i],100*(1-i/(s.length-1))]);
+  chC.set({series:[{name:"probability of exceeding",color:"#13a6c4",width:2.5,data:ex}],hlines:[{y:90,label:"90 %",dash:[2,4],color:"rgba(200,215,255,.35)"},{y:50,label:"50 %",dash:[2,4],color:"rgba(200,215,255,.35)"},{y:10,label:"10 %",dash:[2,4],color:"rgba(200,215,255,.35)"}],
+    points:[{x:P90,y:90,label:"P90",color:"#ffffff"},{x:P50,y:50,label:"P50",color:"#ffffff"},{x:P10,y:10,label:"P10",color:"#ffffff"}],xMin:lo,xMax:hi,yMin:0,yMax:100});
+  const best={}; for(const k in vals) best[k]=vals[k][1];
+  SVL.$("#pbig").innerHTML=[["P90",P90,"low"],["P50",P50,"mid"],["P10",P10,"high"]].map(r=>`<div><div class="k">${r[0]} · ${r[2]}</div><div class="v grad-text">${SVL.fmt(r[1])}</div><div class="u">${M.unit}</div></div>`).join("")+
+   `<div style="grid-column:1/-1;text-align:left;background:none"><span class="note">Mean ${SVL.fmt(mean)} ${M.unit} · deterministic best-case ${SVL.fmt(M.f(best))} · P10/P90 ratio ${SVL.fmt(P10/Math.max(P90,1e-9),2)} · n = ${res.length.toLocaleString()}</span></div>`;
+  SVL.$("#cnt").textContent=res.length.toLocaleString()+" / "+N.toLocaleString();
+  tornado(window.__tb=best);
+}
+window.addEventListener("svl-theme",()=>window.__tb&&tornado(window.__tb));
+new ResizeObserver(()=>window.__tb&&tornado(window.__tb)).observe(SVL.$("#tornado"));
+const chH=SVL.Chart(SVL.$("#chH"),{xLabel:"result",yLabel:"share of realisations [%]",file:"histogram"});
+const chC=SVL.Chart(SVL.$("#chC"),{xLabel:"result",yLabel:"probability of exceeding [%]",file:"exceedance"});
+function tornado(best){
+  const M=MODES[mode], base=M.f(best); const rows=M.p.map(p=>{ const lo=Object.assign({},best,{[p[0]]:vals[p[0]][0]}), hi=Object.assign({},best,{[p[0]]:vals[p[0]][2]}); const a=M.f(lo), b=M.f(hi); return {n:p[1],a,b,sw:Math.abs(b-a)}; }).sort((x,y)=>y.sw-x.sw);
+  const cv=SVL.$("#tornado"), r=cv.getBoundingClientRect(), dpr=Math.min(2,devicePixelRatio||1); cv.width=r.width*dpr; const TH=Math.max(200,r.height); cv.height=TH*dpr; const ctx=cv.getContext("2d"); ctx.setTransform(dpr,0,0,dpr,0,0);
+  const W=r.width, L=130, Rm=12, mn=Math.min(...rows.map(q=>Math.min(q.a,q.b)),base), mx=Math.max(...rows.map(q=>Math.max(q.a,q.b)),base);
+  const X=v=>L+(v-mn)/(mx-mn||1)*(W-L-Rm), bh=Math.min(30,(TH-34)/rows.length-8);
+  rows.forEach((q,i)=>{ const rowH=(TH-34)/rows.length, y=8+i*rowH+(rowH-bh)/2; SVL.label(ctx,q.n,L-8,y+bh/2,{align:"right",size:11.5,color:"#a9b5d6"});
+    const x0=X(Math.min(q.a,q.b)), x1=X(Math.max(q.a,q.b)), xb=X(base);
+    ctx.fillStyle="#13a6c4"; SVL.rrect(ctx,Math.min(xb,X(q.a)),y,Math.max(2,Math.abs(X(q.a)-xb)),bh,4); ctx.fill();
+    ctx.fillStyle="#cf800a"; SVL.rrect(ctx,Math.min(xb,X(q.b)),y,Math.max(2,Math.abs(X(q.b)-xb)),bh,4); ctx.fill(); });
+  ctx.strokeStyle="#e8eeff"; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(X(base),4); ctx.lineTo(X(base),TH-20); ctx.stroke(); ctx.setLineDash([]);
+  SVL.label(ctx,"best "+SVL.fmt(base),W-Rm,TH-4,{size:10,color:"#a9b5d6",base:"bottom",align:"right"});
+  SVL.label(ctx,"■ low input",L,TH-4,{size:10,color:"#13a6c4",base:"bottom"}); SVL.label(ctx,"■ high input",L+80,TH-4,{size:10,color:"#cf800a",base:"bottom"});
+}
+/* realisation block */
+const cv=SVL.$("#stage");
+const stg=SVL.canvas(cv,drawBlock);
+function drawBlock(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!cur) return; const M=MODES[mode];
+  const kA=vals.A, kh=vals.h, fa=Math.sqrt(cur.A/kA[2]), fh=cur.h/kh[2];
+  const bx=w*0.06, by=h*0.88, size=Math.min(w*0.3,h*0.9)*fa, depth=size*0.5, hh=Math.max(10,h*0.36*fh);
+  const iso=(x,y,z)=>[bx+x+y*0.8, by-z-y*0.45];
+  const face=(pts,fill)=>{ ctx.beginPath(); pts.forEach((p,i)=>{const q=iso(...p); i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);}); ctx.closePath(); ctx.fillStyle=fill; ctx.fill(); ctx.strokeStyle="rgba(160,190,255,.5)"; ctx.lineWidth=1; ctx.stroke(); };
+  // ghost of the largest block
+  const gs=Math.min(w*0.3,h*0.9), gh=h*0.36; ctx.setLineDash([3,4]); ctx.strokeStyle="rgba(160,190,255,.25)"; ctx.beginPath(); [[0,0,0],[gs,0,0],[gs,0,gh],[0,0,gh],[0,0,0]].forEach((p,i)=>{const q=iso(...p); i?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1]);}); ctx.stroke(); ctx.setLineDash([]);
+  const sat = cur.sw!==undefined ? 1-cur.sw : (cur.E!==undefined ? Math.min(1,cur.E*12) : 0.7);
+  SVL.glow(ctx,M.fill,24);
+  face([[0,0,0],[size,0,0],[size,0,hh],[0,0,hh]],"rgba(74,58,34,.95)");
+  SVL.noGlow(ctx);
+  face([[0,0,hh],[size,0,hh],[size,depth,hh],[0,depth,hh]],"rgba(110,88,52,.95)");
+  face([[size,0,0],[size,depth,0],[size,depth,hh],[size,0,hh]],"rgba(56,44,26,.95)");
+  // pore fluid speckle (density ~ porosity, colour = fluid, fraction = saturation)
+  const r=SVL.rng(Math.floor(cur.y*1000)%9973+1), np=Math.floor((cur.phi||0.2)*900*fa);
+  for(let i=0;i<np;i++){ const x=r()*size, z=r()*hh; const q=iso(x,0,z); ctx.fillStyle= r()<sat ? M.fill : "rgba(59,130,246,.85)"; ctx.fillRect(q[0],q[1],2,2); }
+  // labels
+  const M2=MODES[mode]; const lines=M2.p.map(p=>[p[1],cur[p[0]]]);
+  let y=24; SVL.label(ctx,"REALISATION #"+res.length.toLocaleString(),w*0.62,y,{size:12,bold:true,serif:true,color:"#19d3f5"}); y+=22;
+  lines.forEach(l=>{ SVL.label(ctx,l[0],w*0.62,y,{size:11.5,color:"#a9b5d6"}); SVL.label(ctx,SVL.fmt(l[1],l[1]<1?3:l[1]<10?2:0),w-16,y,{size:12,align:"right",bold:true,serif:true}); y+=19; });
+  y+=6; SVL.label(ctx,M2.out,w*0.62,y,{size:12,color:"#a9b5d6"}); SVL.label(ctx,SVL.fmt(cur.y)+" "+M2.unit,w-16,y,{size:13,align:"right",bold:true,serif:true,bg:"rgba(19,166,196,.3)",border:true});
+  SVL.label(ctx,"block size ∝ area & thickness · dots: pore fluid",14,h-14,{size:10.5,color:"#7d8ab0"});
+}
+let acc=0;
+SVL.loop(dt=>{ if(running){ const k=Math.max(1,Math.round(N*dt/6)); for(let i=0;i<k&&res.length<N;i++) draw1(); acc+=dt; if(acc>0.2||res.length>=N){acc=0;finish();} if(res.length>=N) running=false; } stg.redraw(); }).play();
+SVL.$("#bPlay").onclick=()=>restart(false);
+SVL.$("#bInst").onclick=()=>restart(true);
+buildInputs(); restart(true);
+</script>
+</body>
+</html>

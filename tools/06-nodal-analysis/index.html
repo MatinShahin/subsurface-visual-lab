@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Nodal analysis for an oil well: Vogel composite IPR, drift-flux multiphase VLP, operating point, gas-lift and tubing sensitivities.">
+<title>Nodal Analysis</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:560px}.two{display:grid;grid-template-columns:240px 1fr;gap:14px}@media(max-width:900px){.two{grid-template-columns:1fr}#stageWrap{height:420px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Inflow meets outflow</h2><span class="chip" id="st">—</span></div>
+      <div class="bd two">
+        <div class="stage" id="stageWrap" style="border-radius:12px;border:1px solid var(--line)"><canvas id="stage" aria-label="Animated producing well"></canvas></div>
+        <div><div id="chN" style="height:360px"></div>
+          <div class="legend" style="margin-top:10px"><span><i style="background:#cf800a"></i>IPR (reservoir delivers)</span><span><i style="background:#13a6c4"></i>VLP (tubing requires)</span><span><i style="background:#9575e8"></i>tubing sensitivities</span><span class="note">The operating point is where they cross on the stable (right-hand) branch.</span></div>
+        </div>
+      </div>
+      <div class="bd" style="padding-top:0"><div class="ctl" style="margin:0"><label><span>Years on production</span><b id="yLbl">0.0 yr</b></label></div>
+        <div class="transport"><button class="btn primary" id="bPlay">▶ Run depletion</button><button class="btn" id="bPause">❚❚ Pause</button><button class="btn" id="bReset">↺ Reset</button><span class="note" id="lifeNote">Reservoir pressure falls about 3.5 %/yr and water cut rises. Watch the operating point slide down the IPR.</span></div></div>
+    </div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Operating point</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Pressure traverse in the tubing</h2></div><div class="bd"><div id="chTr" style="height:250px"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Inflow performance (Vogel composite)</summary>
+      <code class="eq">p_wf ≥ p_b : q = J·(p̄ − p_wf)        p_wf &lt; p_b : q = J·(p̄ − p_b) + J·p_b/1.8·[1 − 0.2(p_wf/p_b) − 0.8(p_wf/p_b)²]</code></details>
+    <details class="theory"><summary>Vertical lift performance (drift-flux march)</summary>
+      <p>The tubing is marched from the wellhead down in 100 ft steps. Standing's correlations give solution GOR and oil FVF, and the free gas is the produced GOR minus Rs(p). Liquid holdup uses the Zuber–Findlay drift-flux model with a Taylor-bubble drift velocity:</p>
+      <code class="eq">v_g = 1.2·v_m + 0.35·√(g·D·(ρ_L − ρ_g)/ρ_L)     H_L = 1 − v_sg / v_g</code>
+      <code class="eq">dp/dz = [ρ_s + f·ρ_n·v_m² / (2·g_c·D)] / 144</code>
+      <p>The rising left branch of the VLP (more liquid holdup at low rates) is why wells cannot be produced stably below the VLP minimum. Gas lift adds injection gas above the valve depth, so the mixture is lighter and the VLP moves down.</p>
+      <p class="note">This is a teaching-grade model, not Beggs &amp; Brill, Hagedorn &amp; Brown or a mechanistic model, and it has not been tuned to well tests.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Nodal Analysis", sub: "Vogel IPR · drift-flux VLP · operating point · tubing & gas-lift sensitivity", domain: "Oil & Gas · Production", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Reservoir / inflow");
+P.pr=SVL.slider(g,{label:"Average reservoir pressure",min:800,max:6000,step:25,value:3200,unit:"psia",dec:0,onInput:run});
+P.pb=SVL.slider(g,{label:"Bubble-point pressure",min:200,max:5000,step:25,value:2200,unit:"psia",dec:0,onInput:run});
+P.J=SVL.slider(g,{label:"Productivity index J",min:0.2,max:10,step:0.1,value:1.6,unit:"stb/d/psi",dec:1,onInput:run});
+g=grp("Fluids");
+P.api=SVL.slider(g,{label:"Oil gravity",min:15,max:50,step:1,value:34,unit:"°API",dec:0,onInput:run});
+P.gor=SVL.slider(g,{label:"Producing GOR",min:50,max:2500,step:10,value:550,unit:"scf/stb",dec:0,onInput:run});
+P.wc=SVL.slider(g,{label:"Water cut",min:0,max:0.95,step:0.01,value:0.3,dec:2,onInput:run});
+P.sg=SVL.slider(g,{label:"Gas specific gravity",min:0.6,max:1,step:0.01,value:0.72,dec:2,onInput:run});
+g=grp("Well & system");
+P.D=SVL.slider(g,{label:"Mid-perforation depth (TVD)",min:2000,max:14000,step:100,value:8000,unit:"ft",dec:0,onInput:run});
+const tw=SVL.el("div",{class:"ctl"},"<label><span>Tubing ID</span></label>"); g.appendChild(tw);
+const TUB=["1.995","2.441","2.992","3.958"];
+P.id=SVL.seg(tw,{options:TUB.map(v=>({value:v,label:v+"″"})),value:"2.441",onChange:run});
+P.pwh=SVL.slider(g,{label:"Wellhead pressure",min:50,max:1000,step:10,value:180,unit:"psia",dec:0,onInput:run});
+P.glr=SVL.slider(g,{label:"Gas-lift injection (added GLR)",min:0,max:2000,step:25,value:0,unit:"scf/stb",dec:0,onInput:run});
+P.valve=SVL.slider(g,{label:"Gas-lift valve depth",min:1000,max:12000,step:100,value:6000,unit:"ft",dec:0,onInput:run});
+
+/* ---------- PVT (Standing) ---------- */
+const Ts=80, Tg=0.015;
+function pvt(p,TF){ const api=P.api.get(), sg=P.sg.get(), go=141.5/(131.5+api);
+  const Rs=Math.min(P.gor.get(), sg*Math.pow((p/18.2+1.4)*Math.pow(10,0.0125*api-0.00091*TF),1.2048));
+  const Bo=0.9759+0.00012*Math.pow(Rs*Math.sqrt(sg/go)+1.25*TF,1.2);
+  const rhoo=(62.4*go+0.0136*Rs*sg)/Bo; const TR=TF+460; const z=Math.max(0.75,1-0.00006*p*(560/TR)); const Bg=0.02827*z*TR/p; const rhog=2.7*sg*p/(z*TR);
+  return {Rs,Bo,rhoo,Bg,rhog}; }
+function traverse(qL, idIn, keep){ // returns pwf and optional profile
+  const D=(+idIn)/12, A=Math.PI*D*D/4, wc=P.wc.get(), qo=qL*(1-wc), qw=qL*wc, depth=P.D.get();
+  let p=P.pwh.get(); const dz=100, prof=[];
+  for(let z=0; z<depth; z+=dz){
+    const TF=Ts+Tg*z, f=pvt(p,TF);
+    const glExtra = z<P.valve.get() ? P.glr.get()*qL : 0;
+    const freeGas = Math.max(0, qo*(P.gor.get()-f.Rs)) + glExtra; // scf/d
+    const vsl=(qo*f.Bo+qw)*5.615/86400/A, vsg=freeGas*f.Bg/86400/A, vm=vsl+vsg;
+    const rhoL=(qo*f.Bo*f.rhoo+qw*65.5)/Math.max(qo*f.Bo+qw,1e-9);
+    const vd=0.35*Math.sqrt(32.174*D*Math.max(rhoL-f.rhog,1)/rhoL);
+    const HL = vsg>0 ? SVL.clamp(1 - vsg/(1.2*vm+vd), 0.02, 1) : 1;
+    const lam = vm>0 ? vsl/vm : 1;
+    const rhoS=rhoL*HL+f.rhog*(1-HL), rhoN=rhoL*lam+f.rhog*(1-lam);
+    const mu=Math.max(0.02, 2*lam+0.015*(1-lam)); const Re=1488*rhoN*vm*D/mu;
+    const ff=Re>2000? Math.pow(1.14-2*Math.log10(0.0006/12/D+21.25/Math.pow(Re,0.9)),-2):64/Math.max(Re,1);
+    const dpdz=(rhoS + ff*rhoN*vm*vm/(2*32.174*D))/144;
+    if(keep) prof.push({z,p,HL,vm,vsg,vsl});
+    p+=dpdz*dz;
+  }
+  if(keep) prof.push({z:depth,p,HL:prof.length?prof[prof.length-1].HL:1,vm:0});
+  return {pwf:p, prof};
+}
+function ipr(pwf){ const pr=P.pr.get(), pb=Math.min(P.pb.get(),pr), J=P.J.get();
+  if(pwf>=pr) return 0; if(pwf>=pb) return J*(pr-pwf); const qb=J*(pr-pb); return qb + J*pb/1.8*(1-0.2*(pwf/pb)-0.8*(pwf/pb)**2); }
+function iprCurve(){ const pts=[]; for(let i=0;i<=80;i++){ const pwf=P.pr.get()*(1-i/80); pts.push([ipr(pwf),pwf]); } return pts; }
+let R=null;
+function run(){
+  if(P.pb.get()>P.pr.get() && !window._pbWarned){ window._pbWarned=1; SVL.toast("Bubble point above reservoir pressure: the reservoir is already saturated, so Vogel applies over the whole range.",3500); }
+  const qmax=ipr(0)*1.05, qs=SVL.linspace(Math.max(10,qmax*0.01),qmax,70);
+  const vlp=id=>qs.map(q=>[q,traverse(q,id).pwf]);
+  const main=vlp(P.id.get());
+  // operating point: rightmost crossing of IPR(q) - VLP(q)
+  let op=null; for(let i=main.length-1;i>0;i--){ const a=main[i], b=main[i-1]; const da=iprP(a[0])-a[1], db=iprP(b[0])-b[1]; if(da<=0 && db>0 || da>0 && db<=0){ const t=db/(db-da); op=[b[0]+t*(a[0]-b[0]), b[1]+t*(a[1]-b[1])]; break; } }
+  function iprP(q){ let lo=0, hi=P.pr.get(); for(let k=0;k<40;k++){ const m=(lo+hi)/2; ipr(m)>q? lo=m: hi=m; } return (lo+hi)/2; }
+  let vmin=main.reduce((a,b)=>b[1]<a[1]?b:a,main[0]);
+  const sens=TUB.filter(t=>t!==P.id.get()).map(t=>({name:t+"″",color:"#9575e8",dash:[4,4],width:1.2,data:vlp(t)}));
+  chN.set({series:[...sens.map((s,i)=>Object.assign(s,{name:i===0?"other tubing sizes":""})),{name:"VLP "+P.id.get()+"″",color:"#13a6c4",width:2.5,data:main},{name:"IPR",color:"#cf800a",width:2.5,data:iprCurve()}],
+    points: op?[{x:op[0],y:op[1],label:SVL.fmt(op[0],0)+" stb/d @ "+SVL.fmt(op[1],0)+" psia",color:"#ffffff",r:6}]:[],
+    xMin:0,xMax:qmax,yMin:0,yMax:Math.max(P.pr.get()*1.1, ...main.map(p=>p[1]).filter(v=>v<P.pr.get()*1.6)),legend:false});
+  const tr = op ? traverse(op[0],P.id.get(),true) : {prof:[],pwf:0};
+  R={op,tr,qmax,vmin};
+  chTr.set({series:[{name:"pressure",color:"#13a6c4",data:tr.prof.map(s=>[s.p,s.z])},{name:"liquid holdup ×1000",color:"#cf800a",dash:[5,4],width:1.5,data:tr.prof.map(s=>[s.HL*1000,s.z])}],yInvert:true,hoverAxis:"y",yMin:0,yMax:P.D.get(),xMin:0,
+    hlines:P.glr.get()>0?[{y:P.valve.get(),label:"gas-lift valve",color:"#9575e8"}]:[]});
+  const s=SVL.$("#st");
+  if(!op){ s.textContent="No flow — well cannot lift"; s.className="chip bad"; }
+  else if(op[0]<vmin[0]*1.05){ s.textContent="Unstable (heading)"; s.className="chip warn"; }
+  else { s.textContent="Stable flow"; s.className="chip good"; }
+  const wc=P.wc.get();
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Liquid rate",v:op?SVL.fmt(op[0],0):"0",u:"stb/d",cls:op?"good":"bad"},
+    {k:"Oil rate",v:op?SVL.fmt(op[0]*(1-wc),0):"0",u:"stb/d"},
+    {k:"Water rate",v:op?SVL.fmt(op[0]*wc,0):"0",u:"bwpd"},
+    {k:"Flowing BHP",v:op?SVL.fmt(op[1],0):"—",u:"psia"},
+    {k:"Drawdown",v:op?SVL.fmt(P.pr.get()-op[1],0):"—",u:"psi"},
+    {k:"AOF (q at p_wf=0)",v:SVL.fmt(ipr(0),0),u:"stb/d"},
+    {k:"VLP minimum",v:SVL.fmt(vmin[0],0),u:"stb/d"},
+    {k:"Gas rate",v:op?SVL.fmt(op[0]*(1-wc)*P.gor.get()/1000+op[0]*P.glr.get()/1000,0):"0",u:"Mscf/d"}]);
+}
+const chN=SVL.Chart(SVL.$("#chN"),{xLabel:"liquid rate [stb/d]",yLabel:"bottom-hole pressure [psia]",file:"nodal"});
+const chTr=SVL.Chart(SVL.$("#chTr"),{xLabel:"pressure [psia]  ·  holdup ×1000",yLabel:"depth [ft]",file:"traverse"});
+
+/* ---------- animated well ---------- */
+const cv=SVL.$("#stage"); const rr=SVL.rng(12); const bub=[]; for(let i=0;i<160;i++) bub.push({y:rr(),x:rr()*2-1,k:rr()});
+const stg=SVL.canvas(cv,draw);
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!R) return; const G=SVL.GEO;
+  const top=40, bot=h-90, cx=w*0.5, tw=Math.max(16,Math.min(30, (+P.id.get())*8));
+  ctx.fillStyle=G.ground; ctx.fillRect(0,0,w,top-8);
+  for(let i=0;i<4;i++){ ctx.fillStyle=G.over[i]; ctx.fillRect(0,top-8+(bot-top+8)*i/4,w,(bot-top+8)/4+1); }
+  SVL.speckle(ctx,0,top,w,bot-top,G.speck,0.003,3);
+  // reservoir
+  ctx.fillStyle=G.sand; ctx.fillRect(0,bot,w,h-bot); SVL.speckle(ctx,0,bot,w,h-bot,G.sandSpeck,0.02,5);
+  // inflow arrows converging
+  const t=performance.now()/1000;
+  if(R.op){ ctx.strokeStyle="rgba(245,158,11,.75)"; ctx.lineWidth=1.5; for(let i=0;i<10;i++){ const side=i<5?-1:1, k=i%5; const yy=bot+12+k*(h-bot-20)/5; const ph=(t*0.6+k*0.2)%1; const x0=cx+side*(w*0.48), x1=cx+side*tw; const xx=x0+(x1-x0)*ph; ctx.beginPath(); ctx.moveTo(xx,yy); ctx.lineTo(xx+side*10,yy-3); ctx.moveTo(xx,yy); ctx.lineTo(xx+side*10,yy+3); ctx.stroke(); } }
+  SVL.label(ctx,"p̄ = "+SVL.fmt(P.pr.get(),0)+" psia",8,h-12,{size:11,color:"#f0c987"});
+  // casing & tubing
+  ctx.fillStyle=G.steelDark; ctx.fillRect(cx-tw/2-10,top-8,tw+20,bot-top+40);
+  const prof=R.tr.prof; const n=prof.length;
+  for(let i=0;i<n-1;i++){ const y0=top+(bot-top)*prof[i].z/P.D.get(), y1=top+(bot-top)*prof[i+1].z/P.D.get(); const HL=prof[i].HL;
+    const c1=[245,158,11], c0=[34,211,238]; const c=c0.map((v,j)=>Math.round(v+(c1[j]-v)*HL)); ctx.fillStyle=`rgba(${c.join(",")},.55)`; ctx.fillRect(cx-tw/2,y0,tw,y1-y0+1); }
+  if(!R.op){ ctx.fillStyle="rgba(37,99,235,.6)"; ctx.fillRect(cx-tw/2,top+(bot-top)*0.35,tw,(bot-top)*0.65); }
+  // bubbles (gas) — size ∝ free-gas fraction, speed ∝ mixture velocity
+  if(R.op) bub.forEach(b=>{ const i=Math.min(n-1,Math.floor(b.y*(n-1))); const s=prof[i]; const vf=s.vm>0? s.vsg/s.vm : 0; if(vf<0.01) return; const y=top+(bot-top)*b.y; const r=1+vf*5*(0.5+b.k);
+    ctx.fillStyle="rgba(233,246,255,.85)"; ctx.beginPath(); ctx.arc(cx+b.x*(tw/2-r-1),y,r,0,7); ctx.fill(); });
+  // gas-lift valve
+  if(P.glr.get()>0){ const yv=top+(bot-top)*P.valve.get()/P.D.get(); ctx.fillStyle="#a78bfa"; SVL.glow(ctx,"#a78bfa",12); ctx.fillRect(cx+tw/2,yv-5,8,10); SVL.noGlow(ctx); SVL.label(ctx,"GL valve",cx+tw/2+12,yv,{size:10,color:"#c9b8ff"}); }
+  // pressure readouts
+  SVL.label(ctx,SVL.fmt(P.pwh.get(),0)+" psia",cx+tw/2+14,top+4,{size:11,bold:true,serif:true,bg:"rgba(11,18,38,.85)",border:true});
+  SVL.label(ctx,(R.op?SVL.fmt(R.op[1],0):"—")+" psia",cx+tw/2+14,bot-6,{size:11,bold:true,serif:true,bg:"rgba(19,166,196,.3)",border:true});
+  SVL.label(ctx,"NODE",cx-tw/2-14,bot-6,{size:10,align:"right",bold:true,serif:true,color:"#19d3f5"});
+  ctx.fillStyle="#19d3f5"; SVL.glow(ctx,"#19d3f5",14); ctx.beginPath(); ctx.arc(cx,bot,5,0,7); ctx.fill(); SVL.noGlow(ctx);
+  // wellhead / flowline
+  ctx.fillStyle=G.steel; ctx.fillRect(cx-16,top-24,32,14); ctx.fillRect(cx+16,top-20,w*0.4,6);
+  if(R.op){ ctx.fillStyle="#f59e0b"; const ph=(t*1.2)%1; for(let k=0;k<4;k++){ const xx=cx+20+((k/4+ph)%1)*w*0.38; ctx.fillRect(xx,top-19,8,4);} }
+  SVL.label(ctx,SVL.fmt(P.D.get(),0)+" ft",cx-tw/2-14,bot-24,{size:10,align:"right",color:"#a9b5d6"});
+}
+function animate(dt){ if(!R||!R.op) return; const prof=R.tr.prof, n=prof.length; bub.forEach(b=>{ const i=Math.min(n-1,Math.floor(b.y*(n-1))); b.y-=dt*0.02*Math.min(25,prof[i].vm)*(0.7+0.6*b.k); b.x+=(rr()-0.5)*0.05; b.x=SVL.clamp(b.x,-1,1); if(b.y<0) b.y=1; }); }
+SVL.loop(dt=>{animate(dt);stg.redraw();}).play();
+/* ---------- life-of-well scenario ---------- */
+const life={y:0,run:false,pr0:null,wc0:null,acc:0};
+function lifeUI(){ SVL.$("#yLbl").textContent=SVL.fmt(life.y,1)+" yr"; }
+function lifeStep(dt){ if(!life.run) return; life.y+=dt*1.0; life.acc+=dt; if(life.acc<0.12) return; life.acc=0;
+  P.pr.set(Math.round(life.pr0*Math.max(0.3,1-0.035*life.y)/25)*25); P.wc.set(Math.min(0.95,life.wc0+(0.95-life.wc0)*(1-Math.exp(-life.y/16))));
+  run(); lifeUI();
+  if(!R.op){ life.run=false; SVL.$("#bPlay").classList.remove("running"); SVL.$("#lifeNote").innerHTML="<b>The well died after "+SVL.fmt(life.y,1)+" years.</b> Try more gas-lift gas, a lower wellhead pressure or smaller tubing, then run again."; }
+  else if(life.y>=30){ life.run=false; SVL.$("#bPlay").classList.remove("running"); } }
+SVL.$("#bPlay").onclick=()=>{ if(life.pr0===null){ life.pr0=P.pr.get(); life.wc0=P.wc.get(); } life.run=true; };
+SVL.$("#bPause").onclick=()=>{ life.run=false; };
+SVL.$("#bReset").onclick=()=>{ life.run=false; if(life.pr0!==null){ P.pr.set(life.pr0); P.wc.set(life.wc0); } life.y=0; life.pr0=null; lifeUI(); run(); SVL.$("#lifeNote").textContent="Reservoir pressure falls about 3.5 %/yr and water cut rises. Watch the operating point slide down the IPR."; };
+SVL.loop(dt=>lifeStep(dt)).play();
+run();
+</script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Matrix acidizing simulator: carbonate wormhole growth (Buijse–Glasbergen), sandstone mud-acid damage removal, skin evolution and the injection-pressure limit.">
+<title>Matrix Acidizing</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:520px}@media(max-width:900px){#stageWrap{height:400px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Near-wellbore, top view</h2><div id="rockSeg"></div></div>
+      <div class="bd" style="padding-bottom:6px"><div class="legend">
+        <span><i style="background:#8a5a2b"></i>damaged zone</span><span><i style="background:#25d38a"></i>live acid / wormholes</span>
+        <span><i style="background:#3b82f6"></i>HCl preflush</span><span><i style="background:#a78bfa"></i>overflush</span><span class="note" id="regNote"></span></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Wormholes growing around a wellbore"></canvas></div>
+      <div class="bd">
+        <div class="ctl" style="margin:0"><label><span>Pumping time</span><b id="tLbl">0 min</b></label><input type="range" id="tSl" min="0" max="1000" value="0" style="width:100%"></div>
+        <div class="transport sticky" style="margin-top:8px"><button class="btn primary" id="bPlay">▶ Pump acid</button><button class="btn" id="bPause">❚❚ Pause</button><span class="chip" id="st">—</span></div>
+      </div>
+    </div>
+    <div class="card"><div class="hd"><h2>Skin &amp; injection pressure</h2></div><div class="bd">
+      <div id="chS" style="height:210px"></div><div style="height:10px"></div><div id="chP" style="height:210px"></div></div></div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Treatment result</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card" id="pvCard"><div class="hd"><h2>Wormhole efficiency curve</h2></div><div class="bd"><div id="chPV" style="height:230px"></div>
+      <p class="note">Pore volumes to breakthrough vs interstitial velocity. Too slow gives face dissolution and wasted acid; too fast gives ramified or uniform dissolution. The sweet spot is a dominant wormhole. Because velocity falls with radius, a single job passes through several regimes.</p></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Carbonate wormholing (Buijse &amp; Glasbergen, 2005)</summary>
+      <code class="eq">v_wh = W_eff · v_i^(2/3) · B(v_i),   W_eff = v_i,opt^(1/3) / PV_bt,opt,   B = [1 − exp(−W_B·v_i²)]²,   W_B = 4 / v_i,opt²</code>
+      <code class="eq">v_i(r) = q / (2π·r·h·φ)        dr_wh/dt = v_wh(v_i(r_wh))        (radial, cm/min)</code>
+      <p>The wormholed region is treated as infinitely conductive. With damage of permeability k_d out to r_d (Hawkins):</p>
+      <code class="eq">r_wh &lt; r_d :  s = (k/k_d)·ln(r_d/r_wh) − ln(r_d/r_w)        r_wh ≥ r_d :  s = −ln(r_wh/r_w)</code></details>
+    <details class="theory"><summary>Sandstone mud acid and the pressure limit</summary>
+      <p>In sandstones HF dissolves clays and fines uniformly, with no wormholes. Live-acid penetration is limited because HF spends fast; here the swept radius grows as r_a = √(r_w² + η·V/(π·h·φ)) with an effective live-acid fraction η. Without an HCl preflush, secondary precipitates (CaF₂, fluosilicates) leave a residual skin.</p>
+      <code class="eq">p_inj,BH = p_res + 141.2·q·μ·[ln(r_e/r_w) + s]/(k·h)      must stay below  p_frac = FG · TVD</code>
+      <p class="note">Screening model: single-phase, steady-state injectivity, isothermal, and no diversion. Real designs use lab-calibrated PV_bt curves, diverters and placement simulation.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Matrix Acidizing", sub: "Carbonate wormholes · sandstone mud acid · skin removal · staying below frac pressure", domain: "Oil & Gas · Stimulation", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let rock="carb";
+SVL.seg(SVL.$("#rockSeg"),{options:[{value:"carb",label:"Carbonate · HCl"},{value:"sand",label:"Sandstone · mud acid"}],value:"carb",onChange:v=>{rock=v;SVL.$("#pvCard").style.display=v==="carb"?"":"none";build();}});
+let g=grp("Treatment");
+P.q=SVL.slider(g,{label:"Injection rate",min:0.1,max:6,step:0.05,value:1.0,unit:"bpm",dec:2,onInput:build});
+P.vol=SVL.slider(g,{label:"Acid volume",min:10,max:400,step:5,value:120,unit:"gal/ft",dec:0,onInput:build});
+P.mu=SVL.slider(g,{label:"Acid viscosity",min:0.5,max:30,step:0.5,value:1,unit:"cP",dec:1,onInput:build});
+const pf=SVL.el("div",{class:"ctl"},"<label><span>HCl preflush (sandstone)</span></label>"); g.appendChild(pf);
+let pre=true; SVL.seg(pf,{options:[{value:"y",label:"Yes"},{value:"n",label:"No"}],value:"y",onChange:v=>{pre=v==="y";build();}});
+g=grp("Formation");
+P.h=SVL.slider(g,{label:"Treated thickness h",min:5,max:200,step:5,value:40,unit:"ft",dec:0,onInput:build});
+P.k=SVL.slider(g,{label:"Permeability k",min:0.5,max:500,step:0.5,value:50,unit:"mD",dec:1,onInput:build});
+P.phi=SVL.slider(g,{label:"Porosity",min:0.03,max:0.35,step:0.01,value:0.15,dec:2,onInput:build});
+P.kd=SVL.slider(g,{label:"Damage ratio k_d/k",min:0.02,max:1,step:0.01,value:0.15,dec:2,onInput:build});
+P.rd=SVL.slider(g,{label:"Damage radius r_d",min:0.5,max:5,step:0.1,value:1.5,unit:"ft",dec:1,onInput:build});
+P.pr=SVL.slider(g,{label:"Reservoir pressure",min:1000,max:8000,step:50,value:3200,unit:"psi",dec:0,onInput:build});
+P.fg=SVL.slider(g,{label:"Fracture gradient",min:0.55,max:1.0,step:0.01,value:0.72,unit:"psi/ft",dec:2,onInput:build});
+P.tvd=SVL.slider(g,{label:"TVD",min:2000,max:15000,step:100,value:8000,unit:"ft",dec:0,onInput:build});
+g=grp("Wormhole lab data (carbonate)");
+P.vopt=SVL.slider(g,{label:"Optimum velocity v_i,opt",min:0.2,max:10,step:0.1,value:1.5,unit:"cm/min",dec:1,onInput:build});
+P.pvopt=SVL.slider(g,{label:"PV_bt at optimum",min:0.2,max:5,step:0.05,value:0.8,dec:2,onInput:build});
+
+const rw=0.354, re=745; let R=null, tNow=0;
+function vInt(r){ // cm/min at radius r (ft)
+  const q=P.q.get()*0.159, h=P.h.get()*0.3048; return q/(2*Math.PI*r*0.3048*h*P.phi.get())*100; }
+function vWh(vi){ const vo=P.vopt.get(), Weff=Math.cbrt(vo)/P.pvopt.get(), WB=4/(vo*vo); return Weff*Math.pow(vi,2/3)*Math.pow(1-Math.exp(-WB*vi*vi),2); }
+function regime(vi){ const x=vi/P.vopt.get(); return x<0.3?"face dissolution": x<3?"dominant wormhole": x<25?"ramified":"uniform"; }
+function skinAt(rf){ const k=P.k.get(), kd=P.kd.get()*k, rd=Math.max(P.rd.get(),rw*1.01);
+  if(rock==="carb"){ return rf<rd ? (k/kd)*Math.log(rd/rf)-Math.log(rd/rw) : -Math.log(rf/rw); }
+  // sandstone: damage removed inside r_a (k restored to 0.9k)
+  const kr=0.9*k; let s; if(rf<rd) s=(k/kr-1)*Math.log(rf/rw)+(k/kd-1)*Math.log(rd/rf); else s=(k/kr-1)*Math.log(rd/rw);
+  if(!pre) s+=1.8*Math.min(1,(rf-rw)/1.0); return s; }
+function build(){
+  const qbpm=P.q.get(), h=P.h.get(), tTot=P.vol.get()*h/42/qbpm; // min
+  const n=400, dt=tTot/n, out=[]; let r=rw, V=0;
+  const s0=skinAt(rw);
+  for(let i=0;i<=n;i++){
+    const t=i*dt; V=qbpm*t*42/h; // gal/ft
+    if(i>0){ if(rock==="carb"){ const sub=20; for(let k=0;k<sub;k++){ r+= vWh(vInt(r))*(dt/sub)/30.48; } }
+      else { const eta=0.15; r=Math.sqrt(rw*rw + eta*(qbpm*t*5.615)/(Math.PI*h*P.phi.get())); } }
+    const s=skinAt(r);
+    const pbh=P.pr.get()+141.2*qbpm*1440*P.mu.get()*(Math.log(re/rw)+s)/(P.k.get()*h);
+    out.push({t,V,r,s,pbh,vi:vInt(r)});
+  }
+  const pfrac=P.fg.get()*P.tvd.get();
+  const qmax0=P.k.get()*h*(pfrac-P.pr.get())/(141.2*1440*P.mu.get()*(Math.log(re/rw)+s0));
+  R={out,tTot,pfrac,s0,qmax0};
+  makeTree();
+  chS.set({series:[{name:"skin",color:"#25a476",width:2.5,data:out.map(o=>[o.V,o.s])}],hlines:[{y:0,label:"undamaged",dash:[3,3]}],xMin:0,xMax:P.vol.get()});
+  chP.set({series:[{name:"bottom-hole injection pressure",color:"#13a6c4",data:out.map(o=>[o.t,o.pbh])}],hlines:[{y:pfrac,label:"fracture pressure",color:"#ff5d6c",dash:[6,4]},{y:P.pr.get(),label:"reservoir",dash:[2,3]}],xMin:0,xMax:tTot});
+  if(rock==="carb"){ const vs=[]; for(let e=-2;e<=3.0001;e+=0.05){ const v=Math.pow(10,e); vs.push([e,Math.log10(v/vWh(v))]); }
+    chPV.set({series:[{name:"log₁₀ PV_bt",color:"#9575e8",width:2.5,data:vs}],xMin:-2,xMax:3,xFmt:v=>SVL.fmt(Math.pow(10,v),v<0?2:0),yFmt:v=>SVL.fmt(Math.pow(10,v),2),
+      bands:[{x0:-2,x1:Math.log10(0.3*P.vopt.get()),color:"rgba(245,181,61,.10)",label:"face"},{x0:Math.log10(3*P.vopt.get()),x1:3,color:"rgba(255,93,108,.08)",label:"ramified → uniform"}],
+      vlines:[{x:Math.log10(vInt(rw)),label:"at wellbore",color:"#25d38a"}]}); }
+  setT(Math.min(tNow,tTot));
+}
+const chS=SVL.Chart(SVL.$("#chS"),{xLabel:"acid volume injected [gal/ft]",yLabel:"skin [–]",file:"skin-vs-volume"});
+const chP=SVL.Chart(SVL.$("#chP"),{xLabel:"pumping time [min]",yLabel:"BHP [psi]",file:"injection-pressure"});
+const chPV=SVL.Chart(SVL.$("#chPV"),{xLabel:"interstitial velocity [cm/min] (log)",yLabel:"PV to breakthrough (log)",file:"pv-bt-curve"});
+function cur(){ const o=R.out; const i=Math.min(o.length-1,Math.round(tNow/R.tTot*(o.length-1))); return o[i]; }
+function setT(t){ tNow=SVL.clamp(t,0,R.tTot); SVL.$("#tSl").value=Math.round(tNow/R.tTot*1000); SVL.$("#tLbl").textContent=SVL.fmt(tNow,1)+" min"; const o=cur();
+  const fr=o.pbh>R.pfrac; const st=SVL.$("#st"); st.textContent=fr?"Above frac pressure!":"Matrix (below frac)"; st.className="chip "+(fr?"bad":"good");
+  SVL.$("#regNote").textContent = rock==="carb" ? "front regime: "+regime(o.vi)+" ("+SVL.fmt(o.vi,2)+" cm/min)" : "uniform mud-acid front";
+  const fold=(Math.log(re/rw)+R.s0)/(Math.log(re/rw)+o.s);
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Skin now",v:SVL.fmt(o.s,2),cls:o.s<0?"good":o.s<2?"warn":"bad"},
+    {k:"Initial skin",v:SVL.fmt(R.s0,2)},
+    {k:"Productivity gain",v:"×"+SVL.fmt(fold,2),cls:"good"},
+    {k:rock==="carb"?"Wormhole length":"Acid radius",v:SVL.fmt(o.r-rw,2),u:"ft"},
+    {k:"Acid pumped",v:SVL.fmt(o.V,0),u:"gal/ft"},
+    {k:"BH injection p",v:SVL.fmt(o.pbh,0),u:"psi",cls:fr?"bad":""},
+    {k:"Frac pressure",v:SVL.fmt(R.pfrac,0),u:"psi"},
+    {k:"Max matrix rate (start)",v:SVL.fmt(R.qmax0,2),u:"bpm",cls:P.q.get()>R.qmax0?"bad":""}]);
+  chS.set({vlines:[{x:o.V,label:"now",color:"#e8eeff",dash:[2,2]}]}); chP.set({vlines:[{x:tNow,label:"now",color:"#e8eeff",dash:[2,2]}]});
+  if(rock==="carb") chPV.set({points:[{x:Math.log10(o.vi),y:Math.log10(o.vi/vWh(o.vi)),label:"front",color:"#ffffff"}]});
+}
+SVL.$("#tSl").addEventListener("input",e=>setT(e.target.value/1000*R.tTot));
+const loop=SVL.loop(dt=>{ let t=tNow+dt*R.tTot/14; if(t>=R.tTot){t=R.tTot;loop.pause();} setT(t); });
+SVL.$("#bPlay").onclick=()=>{ if(tNow>=R.tTot) tNow=0; loop.play(); }; SVL.$("#bPause").onclick=()=>loop.pause();
+
+/* ---------- wormhole tree (segments tagged with start radius) ---------- */
+let tree=[];
+function makeTree(){
+  tree=[]; if(rock!=="carb") return; const rr=SVL.rng(7), rmax=Math.max(...R.out.map(o=>o.r))*1.02;
+  function grow(x,y,ang,r0,depth,width){
+    let r=Math.hypot(x,y); let steps=0;
+    while(r<rmax && steps<400){ const vi=vInt(Math.max(r,rw)), xr=vi/P.vopt.get();
+      const step=0.04+0.02*rr(); const wig = xr<0.3?0.9: xr<3?0.25: xr<25?0.55:0.8;
+      ang+= (rr()-0.5)*wig*0.6 + 0.06*(Math.atan2(y,x)-ang); // keep mostly radial
+      const nx=x+Math.cos(ang)*step, ny=y+Math.sin(ang)*step; const nr=Math.hypot(nx,ny);
+      tree.push({x0:x,y0:y,x1:nx,y1:ny,r:nr,w:width});
+      // branching probability grows with velocity ratio
+      const pb = xr<0.3?0.01: xr<3?0.012: xr<25?0.06:0.12;
+      if(depth<4 && rr()<pb) grow(nx,ny,ang+(rr()<0.5?-1:1)*(0.5+rr()*0.6),nr,depth+1,width*0.6);
+      x=nx;y=ny;r=nr;steps++; if(xr<0.3 && r>rw+0.8) break; }
+  }
+  const x0=vInt(rw)/P.vopt.get(); const nMain = x0<0.3?14: x0<3?5: x0<25?9:22;
+  for(let i=0;i<nMain;i++){ const a=i/nMain*2*Math.PI+rr()*0.4; grow(rw*Math.cos(a),rw*Math.sin(a),a,rw,0,2.6); }
+}
+const cv=SVL.$("#stage"); const stg=SVL.canvas(cv,draw);
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!R) return; const G=SVL.GEO, o=cur();
+  const cx=w/2, cy=h/2, view=Math.max(P.rd.get()*1.5, Math.max(...R.out.map(q=>q.r))*1.15, 2), sc=Math.min(w,h)/2/view;
+  // rock texture
+  ctx.fillStyle=rock==="carb"?"#2b2f45":"#3d3322"; ctx.fillRect(0,0,w,h); SVL.speckle(ctx,0,0,w,h,rock==="carb"?"rgba(200,210,255,.12)":"rgba(255,210,140,.18)",0.01,3);
+  // damage zone
+  const gd=ctx.createRadialGradient(cx,cy,rw*sc,cx,cy,P.rd.get()*sc); gd.addColorStop(0,"rgba(138,90,43,.85)"); gd.addColorStop(1,"rgba(138,90,43,.15)");
+  ctx.fillStyle=gd; ctx.beginPath(); ctx.arc(cx,cy,P.rd.get()*sc,0,7); ctx.fill();
+  ctx.strokeStyle="rgba(240,201,135,.5)"; ctx.setLineDash([4,4]); ctx.beginPath(); ctx.arc(cx,cy,P.rd.get()*sc,0,7); ctx.stroke(); ctx.setLineDash([]);
+  SVL.label(ctx,"damage r_d = "+SVL.fmt(P.rd.get(),1)+" ft",cx+P.rd.get()*sc*0.72,cy-P.rd.get()*sc*0.72-8,{size:11,color:"#f0c987"});
+  if(rock==="carb"){
+    SVL.glow(ctx,"#25d38a",10); ctx.strokeStyle="#25d38a"; ctx.lineCap="round";
+    tree.forEach(s=>{ if(s.r>o.r) return; ctx.lineWidth=Math.max(0.8,s.w*(1-0.4*s.r/Math.max(o.r,0.5))); ctx.beginPath(); ctx.moveTo(cx+s.x0*sc,cy+s.y0*sc); ctx.lineTo(cx+s.x1*sc,cy+s.y1*sc); ctx.stroke(); });
+    SVL.noGlow(ctx);
+    // face dissolution halo when slow
+    const x0=vInt(rw)/P.vopt.get(); if(x0<0.3){ ctx.fillStyle="rgba(37,211,138,.25)"; ctx.beginPath(); ctx.arc(cx,cy,(rw+0.25)*sc,0,7); ctx.fill(); }
+  } else {
+    const ra=o.r; const stages=[[ra*1.25,"rgba(167,139,250,.25)"],[ra,"rgba(37,211,138,.45)"]]; if(pre) stages.unshift([ra*1.45,"rgba(59,130,246,.22)"]);
+    stages.forEach(([r,c])=>{ ctx.fillStyle=c; ctx.beginPath(); ctx.arc(cx,cy,r*sc,0,7); ctx.fill(); });
+    if(!pre && o.V>5){ const r2=SVL.rng(3); ctx.fillStyle="#f5f5f5"; for(let i=0;i<160;i++){ const a=r2()*7, rr_=rw+r2()*Math.min(ra,1.2); ctx.fillRect(cx+Math.cos(a)*rr_*sc,cy+Math.sin(a)*rr_*sc,1.8,1.8);} SVL.label(ctx,"precipitates (no preflush)",cx,cy+(rw+1.3)*sc+12,{align:"center",size:11,color:"#ffd1d6"}); }
+  }
+  // wellbore
+  ctx.fillStyle="#0b1226"; ctx.strokeStyle=G.steel; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(cx,cy,Math.max(5,rw*sc),0,7); ctx.fill(); ctx.stroke();
+  SVL.label(ctx,"wellbore",cx,cy,{align:"center",size:10,color:"#a9b5d6"});
+  // front ring
+  ctx.strokeStyle="rgba(232,238,255,.35)"; ctx.setLineDash([2,5]); ctx.beginPath(); ctx.arc(cx,cy,o.r*sc,0,7); ctx.stroke(); ctx.setLineDash([]);
+  // scale
+  const sb=SVL.niceTicks(0,view*0.5,2)[1]||1; ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(14,h-16); ctx.lineTo(14+sb*sc,h-16); ctx.stroke(); SVL.label(ctx,SVL.fmt(sb,1)+" ft",14,h-28,{size:11});
+  SVL.label(ctx,"t = "+SVL.fmt(tNow,1)+" min · "+SVL.fmt(o.V,0)+" gal/ft",14,18,{size:12,bold:true,serif:true,bg:"rgba(11,18,38,.8)",border:true});
+}
+SVL.loop(()=>stg.redraw()).play();
+build();
+</script>
+</body>
+</html>

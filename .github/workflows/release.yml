@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build single-file simulators
+        run: |
+          pip install pillow
+          python scripts/build_standalone.py
+      - name: Package
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          mkdir -p dist
+          cp standalone/*.html dist/
+          zip -qr "dist/subsurface-visual-lab-${VER}-source.zip" . -x ".git/*" "dist/*"
+          (cd standalone && zip -q "../dist/subsurface-visual-lab-${VER}-single-files.zip" *.html)
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          body_path: CHANGELOG.md

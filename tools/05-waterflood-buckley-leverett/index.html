@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Buckley–Leverett waterflood: Corey relative permeability, fractional flow, Welge tangent, shock front, recovery and water cut.">
+<title>Waterflood · Buckley–Leverett</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:300px}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Displacement between injector and producer</h2><span class="chip" id="st">—</span></div>
+      <div class="bd" style="padding-bottom:6px"><div class="legend"><span><i style="background:#2b8cf5"></i>water</span><span><i style="background:#8a5a2b"></i>oil</span><span><i style="background:#4a3a22"></i>rock grains</span><span class="note">the circle magnifies the pores at the flood front</span></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Waterflood displacement"></canvas></div>
+      <div class="bd">
+        <div class="ctl" style="margin:0"><label><span>Pore volumes injected (t_D)</span><b id="tLbl">0</b></label><input type="range" id="tSl" min="0" max="1000" value="0" style="width:100%"></div>
+        <div class="transport sticky" style="margin-top:8px"><button class="btn primary" id="bPlay">▶ Play</button><button class="btn" id="bPause">❚❚ Pause</button></div>
+      </div>
+    </div>
+    <div class="card"><div class="hd"><h2>Saturation profile</h2></div><div class="bd"><div id="chS" style="height:230px"></div></div></div>
+    <div class="card"><div class="hd"><h2>Recovery &amp; water cut</h2></div><div class="bd"><div id="chR" style="height:230px"></div></div></div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Now</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card"><div class="hd"><h2>Fractional flow &amp; Welge tangent</h2></div><div class="bd"><div id="chF" style="height:240px"></div></div></div>
+    <div class="card"><div class="hd"><h2>Relative permeability</h2></div><div class="bd"><div id="chK" style="height:220px"></div></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Buckley &amp; Leverett (1942), Welge (1952)</summary>
+      <code class="eq">k_rw = k_rw⁰·S_n^nw,  k_ro = k_ro⁰·(1−S_n)^no,  S_n = (S_w − S_wc)/(1 − S_wc − S_or)</code>
+      <code class="eq">f_w = 1 / (1 + (k_ro·μ_w)/(k_rw·μ_o))       x_D(S_w) = t_D · df_w/dS_w</code>
+      <p>The flood front is a shock whose saturation S_wf is the tangent point from (S_wc, 0) to the f_w curve. After breakthrough, Welge's construction gives the average saturation S̄_w = S_w2 + (1 − f_w2)/f_w'(S_w2), and the recovery is (S̄_w − S_wc)/(1 − S_wc).</p>
+      <p class="note">Assumptions: 1-D, incompressible, horizontal, no capillary pressure, homogeneous. Areal and vertical sweep efficiencies are not included. Polymer is modelled only as a higher water viscosity.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Waterflood · Buckley–Leverett", sub: "Fractional flow · shock front · Welge tangent · recovery & water cut", domain: "Oil & Gas · Reservoir", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Fluids");
+P.muo=SVL.slider(g,{label:"Oil viscosity μ_o",min:0.3,max:200,step:0.1,value:5,unit:"cP",dec:1,onInput:recompute});
+P.muw=SVL.slider(g,{label:"Water viscosity μ_w",min:0.3,max:30,step:0.1,value:0.5,unit:"cP",dec:1,onInput:recompute});
+const pw=SVL.el("div",{class:"ctl"},"<label><span>Injectant</span></label>"); g.appendChild(pw);
+let polymer=false; SVL.seg(pw,{options:[{value:"w",label:"Water"},{value:"p",label:"Polymer (×10 μ_w)"}],value:"w",onChange:v=>{polymer=v==="p";recompute();}});
+g=grp("Rock (Corey)");
+P.swc=SVL.slider(g,{label:"Connate water S_wc",min:0.05,max:0.4,step:0.01,value:0.2,dec:2,onInput:recompute});
+P.sor=SVL.slider(g,{label:"Residual oil S_or",min:0.05,max:0.4,step:0.01,value:0.25,dec:2,onInput:recompute});
+P.krw=SVL.slider(g,{label:"k_rw end-point",min:0.05,max:1,step:0.01,value:0.3,dec:2,onInput:recompute});
+P.kro=SVL.slider(g,{label:"k_ro end-point",min:0.3,max:1,step:0.01,value:0.85,dec:2,onInput:recompute});
+P.nw=SVL.slider(g,{label:"Corey exponent n_w",min:1,max:6,step:0.1,value:2.5,dec:1,onInput:recompute});
+P.no=SVL.slider(g,{label:"Corey exponent n_o",min:1,max:6,step:0.1,value:2,dec:1,onInput:recompute});
+let R=null, tD=0.3; const tMax=3;
+function recompute(){
+  const swc=P.swc.get(), sor=P.sor.get(), muo=P.muo.get(), muw=P.muw.get()*(polymer?10:1);
+  const Sn=s=>SVL.clamp((s-swc)/(1-swc-sor),0,1);
+  const krw=s=>P.krw.get()*Math.pow(Sn(s),P.nw.get()), kro=s=>P.kro.get()*Math.pow(1-Sn(s),P.no.get());
+  const fw=s=>{ const a=krw(s)/muw, b=kro(s)/muo; return a+b>0? a/(a+b):0; };
+  const dfw=s=>(fw(Math.min(s+1e-4,1-sor))-fw(Math.max(s-1e-4,swc)))/(Math.min(s+1e-4,1-sor)-Math.max(s-1e-4,swc));
+  const S=SVL.linspace(swc,1-sor,600);
+  let swf=S[1], best=-1; S.forEach(s=>{ if(s<=swc+1e-6) return; const v=fw(s)/(s-swc); if(v>best){best=v;swf=s;} });
+  const vf=dfw(swf); // = fw(swf)/(swf-swc)
+  const tBT=1/vf;
+  const M = (P.krw.get()/muw)/(P.kro.get()/muo);
+  // recovery & water cut vs tD
+  const outlet=t=>{ if(t<tBT) return {sw2:swc, f2:0, Np: t}; // before BT oil rate = injection rate (PV)
+    // find Sw2 >= swf with dfw(Sw2) = 1/t
+    let lo=swf, hi=1-sor; for(let k=0;k<60;k++){ const m=(lo+hi)/2; dfw(m)>1/t ? lo=m : hi=m; } const s2=(lo+hi)/2; const sbar=s2+(1-fw(s2))*t; return {sw2:s2,f2:fw(s2),Np:Math.min(sbar-swc,1-sor-swc)}; };
+  const ts=SVL.linspace(0,tMax,241); const rec=ts.map(t=>{const o=outlet(t); return [t,o.Np/(1-swc),o.f2];});
+  R={swc,sor,fw,dfw,swf,vf,tBT,M,outlet,krw,kro,S,muw,muo, ERmax:(1-swc-sor)/(1-swc)};
+  chF.set({series:[{name:"f_w",color:SVL.COLORS[0],data:S.map(s=>[s,fw(s)])},{name:"Welge tangent",color:SVL.COLORS[1],dash:[6,4],data:[[swc,0],[swf,fw(swf)],[Math.min(1,swc+1/vf),1]]}],points:[{x:swf,y:fw(swf),label:"S_wf = "+SVL.fmt(swf,2)}],xMin:0,xMax:1,yMin:0,yMax:1});
+  chK.set({series:[{name:"k_rw",color:SVL.COLORS[0],data:S.map(s=>[s,krw(s)])},{name:"k_ro",color:SVL.COLORS[1],data:S.map(s=>[s,kro(s)])}],xMin:0,xMax:1,yMin:0,yMax:1,directLabels:true});
+  chR.set({series:[{name:"oil recovery (fraction OOIP)",color:SVL.COLORS[2],data:rec.map(r=>[r[0],r[1]])},{name:"water cut",color:SVL.COLORS[0],data:rec.map(r=>[r[0],r[2]])}],hlines:[{y:R.ERmax,label:"max. displacement efficiency",dash:[3,3]}],xMin:0,xMax:tMax,yMin:0,yMax:1,directLabels:true});
+  setT(tD);
+}
+function profile(t){ // returns [[xD,Sw]]
+  const pts=[]; const S=R.S.filter(s=>s>=R.swf).reverse(); // high Sw near inlet
+  S.forEach(s=>{ const x=t*R.dfw(s); if(x<=1.0001) pts.push([x,s]); });
+  if(pts.length) pts[0][0]=0;
+  const xf=t*R.vf;
+  if(xf<1){ pts.push([xf,R.swf]); pts.push([xf,R.swc]); pts.push([1,R.swc]); }
+  else pts.push([1,pts.length?pts[pts.length-1][1]:R.swc]);
+  return pts;
+}
+function swAt(x,prof){ for(let i=1;i<prof.length;i++){ if(x<=prof[i][0]){ const a=prof[i-1],b=prof[i]; if(b[0]===a[0]) return b[1]; return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]); } } return prof[prof.length-1][1]; }
+const chF=SVL.Chart(SVL.$("#chF"),{xLabel:"S_w",yLabel:"f_w",file:"fractional-flow"});
+const chK=SVL.Chart(SVL.$("#chK"),{xLabel:"S_w",yLabel:"k_r",file:"relperm"});
+const chR=SVL.Chart(SVL.$("#chR"),{xLabel:"pore volumes injected",yLabel:"fraction",file:"recovery"});
+const chS=SVL.Chart(SVL.$("#chS"),{xLabel:"dimensionless distance x_D",yLabel:"water saturation S_w",file:"saturation-profile"});
+let prof=[];
+function setT(t){ tD=SVL.clamp(t,0,tMax); SVL.$("#tSl").value=Math.round(tD/tMax*1000); SVL.$("#tLbl").textContent=SVL.fmt(tD,2)+" PV";
+  prof=profile(tD); const o=R.outlet(tD);
+  chS.set({series:[{name:"S_w",type:"area",color:SVL.COLORS[0],data:prof}],hlines:[{y:R.swc,label:"S_wc",dash:[3,3]},{y:1-R.sor,label:"1 − S_or",dash:[3,3]}],xMin:0,xMax:1,yMin:0,yMax:1});
+  chR.set({vlines:[{x:R.tBT,label:"breakthrough"},{x:tD,label:"now",color:"#e8eeff",dash:[2,2]}]});
+  const st=SVL.$("#st"); st.textContent=tD<R.tBT?"Before breakthrough":"After breakthrough"; st.className="chip "+(tD<R.tBT?"good":"warn");
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Oil recovery",v:SVL.fmt(100*o.Np/(1-R.swc),1),u:"% OOIP"},
+    {k:"Water cut",v:SVL.fmt(100*o.f2,1),u:"%",cls:o.f2>0.9?"bad":o.f2>0.5?"warn":""},
+    {k:"Breakthrough",v:SVL.fmt(R.tBT,3),u:"PV"},
+    {k:"Front S_wf",v:SVL.fmt(R.swf,3)},
+    {k:"Mobility ratio M",v:SVL.fmt(R.M,2),cls:R.M>1?"warn":"good"},
+    {k:"Max. displacement eff.",v:SVL.fmt(100*R.ERmax,1),u:"%"}]);
+}
+SVL.$("#tSl").addEventListener("input",e=>setT(e.target.value/1000*tMax));
+const loop=SVL.loop(dt=>{ let t=tD+dt*0.15; if(t>=tMax){t=tMax;loop.pause();} setT(t); });
+SVL.$("#bPlay").onclick=()=>{ if(tD>=tMax) tD=0; loop.play(); }; SVL.$("#bPause").onclick=()=>loop.pause();
+
+/* ---------------- drawing ---------------- */
+const cv=SVL.$("#stage"); const rr=SVL.rng(4);
+const grains=[]; for(let i=0;i<900;i++) grains.push({x:rr(),y:rr(),r:0.6+rr()*0.8});
+const mag=[]; for(let i=0;i<46;i++) mag.push({x:rr()*2-1,y:rr()*2-1,r:0.12+rr()*0.1});
+let phase=0;
+function mix(sw){ const nrm=SVL.clamp((sw-R.swc)/(1-R.swc-R.sor),0,1); const o=[120,72,28], w=[37,140,245]; return `rgb(${o.map((v,i)=>Math.round(v+(w[i]-v)*nrm)).join(",")})`; }
+const stg=SVL.canvas(cv,draw);
+function draw(st){
+  if(!R||!prof.length) return; const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h);
+  const x0=70, x1=w-70, y0=60, y1=h-50, L=x1-x0;
+  for(let px=0;px<L;px+=2){ ctx.fillStyle=mix(swAt(px/L,prof)); ctx.fillRect(x0+px,y0,2.5,y1-y0); }
+  // grains
+  ctx.fillStyle="rgba(74,58,34,.95)"; grains.forEach(g=>{ ctx.beginPath(); ctx.arc(x0+g.x*L, y0+g.y*(y1-y0), g.r*3.2, 0,7); ctx.fill(); });
+  ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.strokeRect(x0,y0,L,y1-y0);
+  // flow arrows (parcel motion) – speed ∝ local total velocity (constant) but colour by phase
+  ctx.fillStyle="rgba(255,255,255,.7)"; for(let i=0;i<16;i++){ const xx=x0+((i/16+phase*0.05)%1)*L, yy=y0+(i%4+0.5)/4*(y1-y0); ctx.beginPath(); ctx.moveTo(xx+6,yy); ctx.lineTo(xx-3,yy-4); ctx.lineTo(xx-3,yy+4); ctx.fill(); }
+  // wells
+  const wl=(x,lab,col)=>{ ctx.fillStyle=col; ctx.fillRect(x-7,y0-30,14,y1-y0+30); ctx.fillStyle="#e8eeff"; ctx.fillRect(x-14,y0-36,28,8); SVL.label(ctx,lab,x,y1+20,{align:"center",bold:true,serif:true,size:12}); };
+  wl(x0-22,"INJECTOR","#2b8cf5"); wl(x1+22,"PRODUCER","#7b8db8");
+  // front marker
+  const xf=R.vf*tD; if(xf<1){ const fx=x0+xf*L; ctx.strokeStyle="#19d3f5"; ctx.lineWidth=2; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(fx,y0-10); ctx.lineTo(fx,y1+4); ctx.stroke(); ctx.setLineDash([]); SVL.label(ctx,"FLOOD FRONT",fx,y0-18,{align:"center",bold:true,serif:true,size:11,bg:"#19d3f5",border:true});
+    // magnifier
+    const mx=Math.min(x1-70,Math.max(x0+70,fx)), my=(y0+y1)/2, mr=Math.min(56,(y1-y0)/2-6);
+    ctx.save(); ctx.beginPath(); ctx.arc(mx,my,mr,0,7); ctx.clip(); ctx.fillStyle="#4a3a22"; ctx.fillRect(mx-mr,my-mr,2*mr,2*mr);
+    // left half water-swept with trapped oil ganglia, right half oil with connate water films
+    ctx.fillStyle="#2b8cf5"; ctx.fillRect(mx-mr,my-mr,mr,2*mr); ctx.fillStyle="#8a5a2b"; ctx.fillRect(mx,my-mr,mr,2*mr);
+    mag.forEach(p=>{ ctx.fillStyle="#6b5634"; ctx.strokeStyle="#a08455"; ctx.beginPath(); ctx.arc(mx+p.x*mr,my+p.y*mr,p.r*mr,0,7); ctx.fill(); ctx.stroke(); });
+    const r2=SVL.rng(2); for(let i=0;i<Math.round(R.sor*30);i++){ ctx.fillStyle="#8a5a2b"; ctx.beginPath(); ctx.ellipse(mx-mr+r2()*mr*0.9, my-mr+r2()*2*mr, 3+r2()*3, 2+r2()*2, r2()*3,0,7); ctx.fill(); }
+    ctx.restore(); ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2.5; ctx.beginPath(); ctx.arc(mx,my,mr,0,7); ctx.stroke();
+    SVL.label(ctx,"residual oil trapped",mx-mr-4,my+mr+12,{size:10,align:"left",bg:"rgba(11,18,38,.85)"});
+  }
+  SVL.label(ctx,"t_D = "+SVL.fmt(tD,2)+" PV",x0,24,{bold:true,size:13});
+}
+SVL.loop(dt=>{phase+=dt;stg.redraw();}).play();
+recompute();
+</script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Gas-lift unloading simulator: casing-pressure-operated valve spacing, step-by-step unloading of kill fluid, operating valve, point of balance and lifted production.">
+<title>Gas-Lift Unloading</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:620px}.two{display:grid;grid-template-columns:minmax(240px,320px) 1fr;gap:14px}@media(max-width:900px){.two{grid-template-columns:1fr}#stageWrap{height:480px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Unloading sequence</h2><span class="chip" id="st">—</span></div>
+      <div class="bd two">
+        <div class="stage" id="stageWrap" style="border-radius:12px;border:1px solid var(--line)"><canvas id="stage" aria-label="Gas-lift unloading animation"></canvas></div>
+        <div><div id="chD" style="height:620px"></div></div>
+      </div>
+      <div class="bd" style="padding-top:0">
+        <div class="ctl" style="margin:0"><label><span>Unloading progress</span><b id="tLbl">0 %</b></label><input type="range" id="tSl" min="0" max="1000" value="0" style="width:100%"></div>
+        <div class="transport sticky" style="margin-top:8px"><button class="btn primary" id="bPlay">▶ Start injection</button><button class="btn" id="bPause">❚❚ Pause</button>
+          <span class="legend"><span><i style="background:#8a5a2b"></i>kill fluid</span><span><i style="background:#22d3ee"></i>lift gas</span><span><i style="background:#25d38a"></i>valve open</span><span><i style="background:#ff5d6c"></i>valve closed</span></span></div>
+      </div>
+    </div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Design &amp; production</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Valve schedule</h2></div><div class="bd"><div id="tbl"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Valve spacing (casing-pressure-operated, graphical API method)</summary>
+      <code class="eq">D₁ = (P_ko − p_wh) / (g_kill − 2.5·10⁻⁵·P_ko)          P_c(D) ≈ P_s·(1 + 2.5·10⁻⁵·D)   (static gas column)</code>
+      <code class="eq">D_{n+1} = D_n + [P_c,n(D_n) − (p_wh + g_u·D_n)] / g_kill        P_s,n = P_so − (n−1)·ΔP_close</code>
+      <p>Each deeper valve is set where the kill fluid, U-tubed from the annulus, can still be pushed with the casing pressure left after the valves above have closed in steps of ΔP. The operating valve is the deepest valve whose casing pressure exceeds the producing tubing pressure (formation gradient from p_wf) by the injection differential: the point of balance.</p></details>
+    <details class="theory"><summary>Lifted production</summary>
+      <code class="eq">p_wf = p_wh + g_lift(GLR)·D_inj + g_f·(D_perf − D_inj)       q = J·(p̄ − p_wf)       g_lift = 0.08 + (g_f − 0.08)·e^(−GLR/600)</code>
+      <p class="note">Simplified gradients, no valve mechanics (dome pressure, R-ratio or port size), and no temperature correction. Use for teaching the unloading logic and for spacing sense-checks only.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Gas-Lift Unloading", sub: "Valve spacing · step-by-step unloading · operating valve & point of balance · lifted rate", domain: "Oil & Gas · Artificial lift", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Gas supply");
+P.pko=SVL.slider(g,{label:"Kick-off pressure (surface)",min:500,max:2000,step:10,value:1100,unit:"psi",dec:0,onInput:calc});
+P.pso=SVL.slider(g,{label:"Operating casing pressure (surface)",min:400,max:1900,step:10,value:1000,unit:"psi",dec:0,onInput:calc});
+P.dp=SVL.slider(g,{label:"Closing step per valve ΔP",min:5,max:60,step:1,value:20,unit:"psi",dec:0,onInput:calc});
+P.qg=SVL.slider(g,{label:"Injection gas rate",min:0.2,max:4,step:0.05,value:1.2,unit:"MMscf/d",dec:2,onInput:calc});
+g=grp("Well");
+P.D=SVL.slider(g,{label:"Packer / perforation depth",min:3000,max:12000,step:100,value:8000,unit:"ft",dec:0,onInput:calc});
+P.pwh=SVL.slider(g,{label:"Wellhead tubing pressure",min:50,max:400,step:5,value:120,unit:"psi",dec:0,onInput:calc});
+P.gk=SVL.slider(g,{label:"Kill-fluid gradient",min:0.38,max:0.52,step:0.005,value:0.465,unit:"psi/ft",dec:3,onInput:calc});
+P.gu=SVL.slider(g,{label:"Unloading (design) gradient",min:0.05,max:0.3,step:0.005,value:0.12,unit:"psi/ft",dec:3,onInput:calc});
+g=grp("Reservoir");
+P.pr=SVL.slider(g,{label:"Reservoir pressure",min:800,max:4500,step:25,value:2600,unit:"psi",dec:0,onInput:calc});
+P.J=SVL.slider(g,{label:"Productivity index",min:0.2,max:8,step:0.1,value:1.5,unit:"bbl/d/psi",dec:1,onInput:calc});
+P.gf=SVL.slider(g,{label:"Formation-fluid gradient",min:0.3,max:0.46,step:0.005,value:0.38,unit:"psi/ft",dec:3,onInput:calc});
+P.gor=SVL.slider(g,{label:"Formation GOR",min:0,max:1500,step:10,value:250,unit:"scf/bbl",dec:0,onInput:calc});
+
+let R=null, prog=0;
+const Pc=(Ps,D)=>Ps*(1+2.5e-5*D);
+function calc(){
+  if(P.pso.get()>P.pko.get()-20){ P.pso.set(P.pko.get()-20); SVL.toast("The operating casing pressure must be below the kick-off pressure, so it was set to "+SVL.fmt(P.pko.get()-20,0)+" psi."); }
+  const D=P.D.get(), pwh=P.pwh.get(), gk=P.gk.get(), gu=P.gu.get(), dp=P.dp.get();
+  // production (iterate on injection depth later)
+  const prod=(Dinj)=>{ let q=200; for(let i=0;i<60;i++){ const GLR=P.qg.get()*1e6/Math.max(q,1)+P.gor.get(); const gl=0.08+(P.gf.get()-0.08)*Math.exp(-GLR/600); const pwf=pwh+gl*Dinj+P.gf.get()*(D-Dinj); const qn=Math.max(0,P.J.get()*(P.pr.get()-pwf)); q=0.6*q+0.4*qn; } return q; };
+  // spacing
+  const v=[]; let D1=(P.pko.get()-pwh)/(gk-2.5e-5*P.pko.get()); D1=Math.min(D1,D-60); v.push(D1);
+  while(v.length<20){ const n=v.length; const Ps=P.pso.get()-(n-1)*dp; const Dn=v[n-1]; const dd=(Pc(Ps,Dn)-(pwh+gu*Dn))/gk; if(dd<150) break; const Dnext=Dn+dd; if(Dnext>D-60){ if(D-60-Dn>150) v.push(D-60); break; } v.push(Dnext); }
+  // operating valve: deepest valve where casing p exceeds producing tubing p (+100)
+  const qd=prod(v[v.length-1]); const pwfd=P.pr.get()-qd/P.J.get();
+  const ptProd=d=>pwfd-P.gf.get()*(D-d);
+  let op=0; v.forEach((d,i)=>{ const Ps=P.pso.get()-i*dp; if(Pc(Ps,d)-100>=ptProd(d)) op=i; });
+  const q=prod(v[op]);
+  // point of balance
+  let pob=D; for(let d=0;d<=D;d+=10){ if(Pc(P.pso.get()-op*dp,d)<=ptProd(d)){pob=d;break;} }
+  R={v,op,q,D,pwh,gk,gu,dp,ptProd,pob};
+  // chart
+  const kill=[[pwh,0],[pwh+gk*D,D]], unl=[[pwh,0],[pwh+gu*D,D]];
+  const cko=[[P.pko.get(),0],[Pc(P.pko.get(),D),D]], cso=[[P.pso.get(),0],[Pc(P.pso.get(),D),D]];
+  const form=[[ptProd(0),0],[ptProd(D),D]].map(p=>[Math.max(0,p[0]),p[1]]);
+  const steps=[]; v.forEach((d,i)=>{ const Ps=P.pso.get()-i*dp; steps.push([pwh+gu*(i?v[i-1]:0),i?v[i-1]:0]); }); // not used
+  const zig=[[pwh,0]]; v.forEach((d,i)=>{ zig.push([pwh+gk*(d-(i?v[i-1]:0))+(i?pwh+gu*v[i-1]-pwh:0),d]); zig.push([pwh+gu*d,d]); });
+  chD.set({series:[
+    {name:"kill-fluid gradient",color:"#cf800a",data:kill,dash:[5,4],width:1.5},
+    {name:"design unloading line",color:"#25a476",data:unl,width:1.5},
+    {name:"casing kick-off",color:"#9575e8",data:cko,dash:[5,4],width:1.5},
+    {name:"casing operating",color:"#9575e8",data:cso,width:2},
+    {name:"producing tubing (formation)",color:"#e0559a",data:form,width:2},
+    {name:"spacing traverse",color:"#13a6c4",data:zig,width:2.2}],
+    points:v.map((d,i)=>({x:Pc(P.pso.get()-i*dp,d),y:d,label:"V"+(i+1)+(i===R.op?" ★ operating":""),color:i===R.op?"#19d3f5":"#ffffff",r:i===R.op?6:4})),
+    hlines:[{y:pob,label:"point of balance",color:"#f5b53d",dash:[2,4]}],yInvert:true,hoverAxis:"y",yMin:0,yMax:D,xMin:0,legend:false});
+  SVL.$("#tbl").innerHTML=`<table class="data"><tr><th>Valve</th><th>Depth [ft]</th><th>P_s set [psi]</th><th>P_c at depth</th><th>Role</th></tr>${v.map((d,i)=>`<tr><td style="text-align:left">V${i+1}</td><td>${SVL.fmt(d,0)}</td><td>${SVL.fmt(P.pso.get()-i*dp,0)}</td><td>${SVL.fmt(Pc(P.pso.get()-i*dp,d),0)}</td><td style="text-align:left">${i<op?"unloading":i===op?"<b>operating</b>":"below POB"}</td></tr>`).join("")}</table>`;
+  setP(prog);
+}
+const chD=SVL.Chart(SVL.$("#chD"),{xLabel:"pressure [psi]",yLabel:"depth [ft]",file:"gas-lift-design"});
+SVL.$("#chD").insertAdjacentHTML("afterend",`<div class="legend" style="margin-top:8px"><span><i style="background:#cf800a"></i>kill fluid</span><span><i style="background:#25a476"></i>unloading line</span><span><i style="background:#9575e8"></i>casing (kick-off dashed / operating)</span><span><i style="background:#e0559a"></i>producing tubing</span><span><i style="background:#13a6c4"></i>spacing traverse</span></div>`);
+function stageAt(p){ // returns {k: active valve index, lvl: annulus fluid level depth}
+  const n=R.op+1; const x=p*n; const k=Math.min(n-1,Math.floor(x)); const f=x-k; const d0=k?R.v[k-1]:0, d1=R.v[k]; return {k, lvl:d0+(d1-d0)*Math.min(1,f*1.05), f}; }
+function setP(p){ prog=SVL.clamp(p,0,1); SVL.$("#tSl").value=Math.round(prog*1000); SVL.$("#tLbl").textContent=SVL.fmt(100*prog,0)+" %"; const s=stageAt(prog);
+  const done=prog>=0.999; const st=SVL.$("#st"); st.textContent= done? "Unloaded · lifting from V"+(R.op+1) : "Unloading · injecting via "+(s.k?"V"+s.k:"annulus → V1"); st.className="chip "+(done?"good":"warn");
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Valves required",v:R.v.length},
+    {k:"Operating valve",v:"V"+(R.op+1)},
+    {k:"Injection depth",v:SVL.fmt(R.v[R.op],0),u:"ft"},
+    {k:"Point of balance",v:SVL.fmt(R.pob,0),u:"ft"},
+    {k:"Lifted rate",v:SVL.fmt(R.q,0),u:"bbl/d",cls:R.q>0?"good":"bad"},
+    {k:"Injection GLR",v:SVL.fmt(P.qg.get()*1e6/Math.max(R.q,1),0),u:"scf/bbl"},
+    {k:"Annulus level",v:SVL.fmt(done?R.v[R.op]:s.lvl,0),u:"ft"},
+    {k:"Unused depth",v:SVL.fmt(R.D-R.v[R.op],0),u:"ft",cls:(R.D-R.v[R.op])>1500?"warn":""}]); }
+SVL.$("#tSl").addEventListener("input",e=>setP(e.target.value/1000));
+const loop=SVL.loop(dt=>{ let p=prog+dt/22; if(p>=1){p=1;loop.pause();} setP(p); });
+SVL.$("#bPlay").onclick=()=>{ if(prog>=1) prog=0; loop.play(); }; SVL.$("#bPause").onclick=()=>loop.pause();
+
+/* ---------- drawing ---------- */
+const cv=SVL.$("#stage"); const stg=SVL.canvas(cv,draw); const rr=SVL.rng(8); const bub=Array.from({length:120},()=>({y:rr(),x:rr(),s:rr()}));
+let tt=0;
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!R) return; const G=SVL.GEO;
+  const top=56, bot=h-26, Y=d=>top+(bot-top)*d/R.D, cx=w*0.5, cw=74, tw=22;
+  ctx.fillStyle="#0a1a2e"; ctx.fillRect(0,0,w,top); for(let i=0;i<4;i++){ ctx.fillStyle=G.over[i]; ctx.fillRect(0,top+(bot-top)*i/4,w,(bot-top)/4+1); }
+  ctx.fillStyle=G.sand; ctx.fillRect(0,bot,w,h-bot);
+  const s=stageAt(prog), done=prog>=0.999, lvl=done? R.v[R.op] : s.lvl, inj=done? R.op : s.k-1; // inj = index of valve injecting (-1 none)
+  // casing annulus
+  ctx.fillStyle="#0b1226"; ctx.fillRect(cx-cw/2,top,cw,bot-top);
+  // annulus: gas above level, kill fluid below
+  const gg=ctx.createLinearGradient(0,top,0,Y(lvl)); gg.addColorStop(0,"rgba(34,211,238,.35)"); gg.addColorStop(1,"rgba(34,211,238,.15)");
+  ctx.fillStyle=gg; ctx.fillRect(cx-cw/2+1,top,cw/2-tw/2-1,Y(lvl)-top); ctx.fillRect(cx+tw/2,top,cw/2-tw/2-1,Y(lvl)-top);
+  ctx.fillStyle="rgba(138,90,43,.85)"; ctx.fillRect(cx-cw/2+1,Y(lvl),cw/2-tw/2-1,Y(R.D-20)-Y(lvl)); ctx.fillRect(cx+tw/2,Y(lvl),cw/2-tw/2-1,Y(R.D-20)-Y(lvl));
+  // packer
+  ctx.fillStyle="#7b8db8"; ctx.fillRect(cx-cw/2,Y(R.D-20),cw,8);
+  // tubing contents: below injection point heavy, above it aerated
+  const dInj = inj>=0 ? R.v[inj] : 0;
+  ctx.fillStyle="rgba(138,90,43,.9)"; ctx.fillRect(cx-tw/2+2,top,tw-4,bot-top);
+  if(inj>=0){ const ga=ctx.createLinearGradient(0,top,0,Y(dInj)); ga.addColorStop(0,"rgba(34,211,238,.55)"); ga.addColorStop(1,"rgba(138,90,43,.6)"); ctx.fillStyle=ga; ctx.fillRect(cx-tw/2+2,top,tw-4,Y(dInj)-top);
+    ctx.fillStyle="rgba(233,246,255,.9)"; bub.forEach(b=>{ const y=Y(dInj)-((b.y+tt*0.25*(0.6+b.s))%1)*(Y(dInj)-top); ctx.beginPath(); ctx.arc(cx-tw/2+4+b.x*(tw-8),y,1+b.s*1.6,0,7); ctx.fill(); }); }
+  ctx.strokeStyle=G.steel; ctx.lineWidth=2; ctx.strokeRect(cx-cw/2,top,cw,bot-top); ctx.strokeStyle="#9fb3e8"; ctx.strokeRect(cx-tw/2,top-8,tw,bot-top+8);
+  // valves
+  R.v.forEach((d,i)=>{ const y=Y(d); const uncovered = d<=lvl+1; const open = i===inj; const state = open? "open" : (uncovered && i<inj)? "closed" : uncovered? "closed":"idle";
+    const col= open?"#25d38a": state==="closed"?"#ff5d6c":"#6f7ca3"; ctx.fillStyle=col; if(open) SVL.glow(ctx,col,14); SVL.rrect(ctx,cx+tw/2,y-7,10,14,3); ctx.fill(); SVL.noGlow(ctx);
+    if(open){ ctx.fillStyle="#22d3ee"; for(let k=0;k<4;k++){ const xx=cx+tw/2+10-((tt*30+k*6)%24); ctx.fillRect(xx,y-1,3,2);} }
+    SVL.label(ctx,"V"+(i+1)+(i===R.op?" ★":""),cx+cw/2+6,y,{size:10.5,bold:true,serif:true,color:i===R.op?"#19d3f5":"#c8d3f2"});
+    SVL.label(ctx,SVL.fmt(d,0)+" ft",cx-cw/2-6,y,{align:"right",size:10,color:"#7d8ab0"}); });
+  // surface: gas injection line & flowline
+  ctx.fillStyle=G.steel; ctx.fillRect(cx-20,top-22,40,16);
+  ctx.strokeStyle="#22d3ee"; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(8,top-14); ctx.lineTo(cx-20,top-14); ctx.stroke();
+  SVL.label(ctx,"lift gas "+SVL.fmt(P.qg.get(),2)+" MMscf/d",10,top-30,{size:10.5,color:"#7df0ff"});
+  ctx.strokeStyle=done?"#f59e0b":"#8a5a2b"; ctx.beginPath(); ctx.moveTo(cx+20,top-14); ctx.lineTo(w-8,top-14); ctx.stroke();
+  SVL.label(ctx,done? SVL.fmt(R.q,0)+" bbl/d oil+water →":"kill fluid returns →",w-10,top-30,{align:"right",size:10.5,color:"#f5c27a"});
+  ctx.strokeStyle="rgba(240,201,135,.6)"; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(6,Y(lvl)); ctx.lineTo(cx-cw/2,Y(lvl)); ctx.stroke(); ctx.setLineDash([]); SVL.label(ctx,"annulus level",6,Y(lvl)-9,{size:10,color:"#f0c987"});
+}
+SVL.loop(dt=>{ tt+=dt; stg.redraw(); }).play();
+calc();
+</script>
+</body>
+</html>

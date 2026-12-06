@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Drilling mud-weight window: pore pressure, Eaton fracture gradient, overburden, bottom-up casing design, kicks and losses while drilling.">
+<title>Drilling Mud-Weight Window</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:620px}.two{display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px}@media(max-width:900px){.two{grid-template-columns:1fr}#stageWrap{height:460px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Drilling the window</h2><span class="chip" id="st">—</span></div>
+      <div class="bd two">
+        <div class="stage" id="stageWrap" style="border-radius:12px;border:1px solid var(--line)"><canvas id="stage" aria-label="Animated drilling well with casing strings"></canvas></div>
+        <div><div id="chW" style="height:620px"></div></div>
+      </div>
+      <div class="bd" style="padding-top:0">
+        <div class="ctl" style="margin:0"><label><span>Bit depth</span><b id="dLbl">0 ft</b></label><input type="range" id="dSl" min="0" max="1000" value="0" style="width:100%"></div>
+        <div class="transport sticky" style="margin-top:8px"><button class="btn primary" id="bPlay">▶ Drill</button><button class="btn" id="bPause">❚❚ Pause</button><button class="btn" id="bReset">↺ Spud again</button>
+          <span class="legend"><span><i style="background:#cf800a"></i>pore pressure</span><span><i style="background:#13a6c4"></i>fracture</span><span><i style="background:#9575e8"></i>overburden</span><span><i style="background:#25a476"></i>mud weight</span><span><i style="background:#e0559a"></i>ECD</span></span></div>
+      </div>
+    </div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>At the bit</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Casing program</h2><span class="note">bottom-up design</span></div><div class="bd"><div id="csg"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Stresses and gradients</summary>
+      <code class="eq">σ_v(z) = ∫ ρ_b g dz,   ρ_b = ρ_g − (ρ_g − ρ_w)·φ₀·e^(−c·z)      (exponential compaction trend)</code>
+      <code class="eq">FG = ν/(1−ν)·(OBG − PP) + PP          (Eaton, 1969; depth-dependent Poisson's ratio)</code>
+      <p>Pore pressure is hydrostatic (8.6 ppg) above the top of overpressure, then ramps to the peak value (disequilibrium compaction). The collapse gradient is an indicative wellbore-stability lower bound that scales with the effective stress and a rock-strength factor. All gradients are in pounds per gallon equivalent mud weight (ppg).</p></details>
+    <details class="theory"><summary>Casing design and drilling events</summary>
+      <ul><li>Bottom-up design: each section uses the mud weight that balances the highest pore (or collapse) pressure in it plus a trip margin. The shoe of the casing above is placed at the shallowest depth where the fracture gradient minus the kick margin still exceeds that mud weight.</li>
+      <li>While drilling, ECD = MW + annular friction. A kick is flagged where MW &lt; PP at the bit, losses where ECD &gt; FG in the open hole, and instability where MW &lt; collapse gradient.</li>
+      <li>Use the "mud-weight offset" to deliberately drill under- or over-balanced and see what happens.</li></ul>
+      <p class="note">Educational model. Real pore-pressure prediction uses offset-well data, sonic/resistivity trends (Eaton, Bowers) and calibrated stress models.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Drilling Mud-Weight Window", sub: "Pore pressure · Eaton fracture gradient · overburden · casing seats · kicks & losses", domain: "Oil & Gas · Drilling", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Geology");
+P.TD=SVL.slider(g,{label:"Total depth",min:6000,max:22000,step:250,value:15000,unit:"ft",dec:0,onInput:run});
+P.wd=SVL.slider(g,{label:"Water depth (0 = onshore)",min:0,max:8000,step:100,value:0,unit:"ft",dec:0,onInput:run});
+P.opTop=SVL.slider(g,{label:"Top of overpressure",min:2000,max:16000,step:100,value:9000,unit:"ft",dec:0,onInput:run});
+P.ppMax=SVL.slider(g,{label:"Peak pore pressure",min:9,max:17.5,step:0.1,value:14.2,unit:"ppg",dec:1,onInput:run});
+P.ramp=SVL.slider(g,{label:"Transition thickness",min:300,max:5000,step:100,value:1800,unit:"ft",dec:0,onInput:run});
+P.str=SVL.slider(g,{label:"Shale strength factor",min:0,max:1,step:0.05,value:0.6,dec:2,onInput:run});
+g=grp("Drilling practice");
+P.trip=SVL.slider(g,{label:"Trip margin",min:0,max:1,step:0.05,value:0.3,unit:"ppg",dec:2,onInput:run});
+P.kick=SVL.slider(g,{label:"Kick tolerance margin",min:0,max:1.5,step:0.05,value:0.5,unit:"ppg",dec:2,onInput:run});
+P.ecd=SVL.slider(g,{label:"Annular friction (ECD − MW)",min:0,max:1,step:0.05,value:0.3,unit:"ppg",dec:2,onInput:run});
+P.off=SVL.slider(g,{label:"Mud-weight offset vs. plan",min:-2,max:2,step:0.1,value:0,unit:"ppg",dec:1,onInput:run});
+
+const dz=50; let R=null, bit=0;
+function model(){
+  const TD=P.TD.get(), wd=P.wd.get(), n=Math.floor(TD/dz)+1;
+  const z=[], pp=[], ob=[], fg=[], cg=[];
+  let S=wd*0.445; // psi from sea water
+  for(let i=0;i<n;i++){ const d=i*dz; z.push(d);
+    const bml=Math.max(0,d-wd); // below mudline
+    const phi=0.45*Math.exp(-bml/6500), rb=2.65-(2.65-1.03)*phi; // g/cc
+    if(i>0){ S += (d<=wd?0.445: rb*0.433)*dz; }
+    const obg = d>0 ? S/(0.052*d) : 8.6; ob.push(Math.max(obg,8.6));
+    let p=8.6; const top=P.opTop.get(), r=P.ramp.get();
+    if(d>top){ const u=Math.min(1,(d-top)/r); p=8.6+(P.ppMax.get()-8.6)*(0.5-0.5*Math.cos(Math.PI*u)); }
+    p=Math.min(p, ob[i]-0.3); pp.push(p);
+    const nu=SVL.clamp(0.25+0.17*(bml/18000),0.25,0.45);
+    const f = d<=wd ? 8.6 : nu/(1-nu)*(ob[i]-p)+p; fg.push(Math.max(f,p+0.2));
+    cg.push(p + (1-P.str.get())*0.35*(ob[i]-p)*Math.min(1,bml/3000));
+  }
+  return {z,pp,ob,fg,cg,n,TD,wd};
+}
+function design(m){
+  const tm=P.trip.get(), km=P.kick.get(); const secs=[]; let bottom=m.n-1;
+  const conductor = Math.round((m.wd+300)/dz);
+  while(bottom>conductor){
+    let mw=0, i=bottom;
+    for(;i>conductor;i--){ mw=Math.max(mw, m.pp[i]+tm, m.cg[i]); if(m.fg[i-1]-km < mw) break; }
+    secs.push({top:i, bot:bottom, mw}); bottom=i;
+    if(secs.length>8) break;
+  }
+  secs.push({top:Math.round(m.wd/dz), bot:conductor, mw:8.8, conductor:true});
+  return secs.reverse();
+}
+const SIZES=['30″','20″','13⅜″','9⅝″','7″','5½″','4½″','3½″','2⅞″','2⅜″'];
+function run(){
+  const m=model(), secs=design(m);
+  // mud weight vs depth (plan + offset), ECD
+  const mw=new Array(m.n).fill(8.6);
+  secs.forEach(s=>{ for(let i=s.top;i<=s.bot;i++) mw[i]=s.mw+P.off.get(); });
+  R={m,secs,mw};
+  const D=i=>m.z[i];
+  const series=[
+    {name:"overburden",color:"#9575e8",data:m.ob.map((v,i)=>[v,D(i)])},
+    {name:"fracture",color:"#13a6c4",data:m.fg.map((v,i)=>[v,D(i)])},
+    {name:"pore pressure",color:"#cf800a",data:m.pp.map((v,i)=>[v,D(i)])},
+    {name:"collapse (indic.)",color:"#cf800a",dash:[2,3],width:1.2,data:m.cg.map((v,i)=>[v,D(i)])},
+    {name:"mud weight",color:"#25a476",width:2.5,data:mw.map((v,i)=>[v,D(i)])},
+    {name:"ECD",color:"#e0559a",dash:[5,4],width:1.5,data:mw.map((v,i)=>[v+P.ecd.get(),D(i)])}];
+  chW.set({series, hlines:secs.map((s,k)=>({y:D(s.bot),label:SIZES[k]+" shoe",color:"rgba(200,215,255,.35)",dash:[2,4]})), xMin:8, xMax:Math.ceil(Math.max(...m.ob))+1, yMin:0, yMax:m.TD});
+  SVL.$("#csg").innerHTML=`<table class="data"><tr><th>Casing</th><th>Shoe [ft]</th><th>Section MW [ppg]</th><th>Shoe FG [ppg]</th></tr>${secs.map((s,k)=>`<tr><td style="text-align:left">${SIZES[k]}${s.conductor?" conductor":""}</td><td>${SVL.fmt(D(s.bot),0)}</td><td>${SVL.fmt(s.mw,2)}</td><td>${SVL.fmt(m.fg[s.bot],2)}</td></tr>`).join("")}</table>
+   <p class="note" style="margin:8px 0 0">${secs.length} strings needed for ${SVL.fmt(m.TD,0)} ft. Narrow windows (deep overpressure, deep water) need more strings, and so a larger surface hole.</p>`;
+  setBit(Math.min(bit,m.TD));
+}
+const chW=SVL.Chart(SVL.$("#chW"),{xLabel:"equivalent mud weight [ppg]",yLabel:"depth [ft]",yInvert:true,hoverAxis:"y",file:"mud-window",legend:false});
+let events=[];
+function setBit(d){
+  bit=SVL.clamp(d,0,R.m.TD); SVL.$("#dSl").value=Math.round(bit/R.m.TD*1000); SVL.$("#dLbl").textContent=SVL.fmt(bit,0)+" ft";
+  const i=Math.round(bit/dz), m=R.m, mw=R.mw[i], ecd=mw+P.ecd.get();
+  // open-hole interval: from last shoe above bit
+  const sec=R.secs.find(s=>i>=s.top&&i<=s.bot)||R.secs[R.secs.length-1];
+  let loss=false; if(bit>m.wd+150) for(let k=Math.max(sec.top,Math.round((m.wd+100)/dz));k<=i;k++) if(ecd>m.fg[k]) {loss=true;break;}
+  const kick = bit>m.wd+50 && mw < m.pp[i];
+  const unstable = !kick && bit>m.wd+50 && mw < m.cg[i];
+  const s=SVL.$("#st");
+  if(kick){ s.textContent="KICK — influx at bit"; s.className="chip bad"; }
+  else if(loss){ s.textContent="LOSSES — ECD > FG"; s.className="chip bad"; }
+  else if(unstable){ s.textContent="Hole instability"; s.className="chip warn"; }
+  else { s.textContent="In the window"; s.className="chip good"; }
+  R.state={kick,loss,unstable,i};
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Pore pressure",v:SVL.fmt(m.pp[i],2),u:"ppg"},
+    {k:"Mud weight",v:SVL.fmt(mw,2),u:"ppg",cls:kick?"bad":unstable?"warn":"good"},
+    {k:"ECD",v:SVL.fmt(ecd,2),u:"ppg",cls:loss?"bad":"good"},
+    {k:"Fracture grad.",v:SVL.fmt(m.fg[i],2),u:"ppg"},
+    {k:"Window width",v:SVL.fmt(m.fg[i]-Math.max(m.pp[i],m.cg[i]),2),u:"ppg",cls:(m.fg[i]-m.pp[i])<1?"warn":""},
+    {k:"BHP (static)",v:SVL.fmt(0.052*mw*bit,0),u:"psi"},
+    {k:"Overbalance",v:SVL.fmt(0.052*(mw-m.pp[i])*bit,0),u:"psi",cls:mw<m.pp[i]?"bad":""},
+    {k:"Overburden",v:SVL.fmt(m.ob[i],2),u:"ppg"}]);
+  chW.set({points:[{x:mw,y:bit,label:"bit",color:"#ffffff"}]});
+}
+SVL.$("#dSl").addEventListener("input",e=>setBit(e.target.value/1000*R.m.TD));
+const loop=SVL.loop(dt=>{ let d=bit+dt*R.m.TD/30; if(d>=R.m.TD){d=R.m.TD;loop.pause();} setBit(d); });
+SVL.$("#bPlay").onclick=()=>{ if(bit>=R.m.TD) bit=0; loop.play(); }; SVL.$("#bPause").onclick=()=>loop.pause(); SVL.$("#bReset").onclick=()=>{bit=0;setBit(0);};
+
+/* ---------- well drawing ---------- */
+const cv=SVL.$("#stage"); const rr=SVL.rng(21); const gas=[]; for(let i=0;i<60;i++) gas.push({y:rr(),x:rr()*2-1});
+const stg=SVL.canvas(cv,draw);
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!R) return; const G=SVL.GEO, m=R.m;
+  const top=28, bot=h-14, Y=d=>top+(bot-top)*d/m.TD, cx=w*0.5;
+  // sea
+  if(m.wd>0){ const gr=ctx.createLinearGradient(0,top,0,Y(m.wd)); gr.addColorStop(0,"#0f3b66"); gr.addColorStop(1,"#08213b"); ctx.fillStyle=gr; ctx.fillRect(0,top,w,Y(m.wd)-top); }
+  // strata; overpressured zone tinted
+  const nb=14; for(let k=0;k<nb;k++){ const d0=m.wd+(m.TD-m.wd)*k/nb, d1=m.wd+(m.TD-m.wd)*(k+1)/nb; ctx.fillStyle=G.over[k%4]; ctx.fillRect(0,Y(d0),w,Y(d1)-Y(d0)+1); }
+  SVL.speckle(ctx,0,Y(m.wd),w,bot-Y(m.wd),G.speck,0.003,4);
+  const opT=P.opTop.get(); if(opT<m.TD){ const gr=ctx.createLinearGradient(0,Y(opT),0,Y(Math.min(m.TD,opT+P.ramp.get()))); gr.addColorStop(0,"rgba(245,120,60,0)"); gr.addColorStop(1,"rgba(245,120,60,.22)"); ctx.fillStyle=gr; ctx.fillRect(0,Y(opT),w,bot-Y(opT)); SVL.label(ctx,"overpressured",6,Y(opT)+14,{size:10,color:"#ffb38a"}); }
+  ctx.fillStyle="#0d2436"; ctx.fillRect(0,0,w,top);
+  // rig
+  ctx.strokeStyle=G.steel; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(cx-16,top); ctx.lineTo(cx,2); ctx.lineTo(cx+16,top); ctx.moveTo(cx-10,top-10); ctx.lineTo(cx+10,top-10); ctx.stroke();
+  // open hole + casing strings (telescoping)
+  const secs=R.secs, maxW=Math.min(w*0.32, 90);
+  secs.forEach((s,k)=>{ const half=maxW/2*(1-k/(secs.length+1.5)); const d0=m.z[s.top], d1=Math.min(m.z[s.bot], bit);
+    if(d1<=d0 && k>0) return;
+    // hole
+    ctx.fillStyle="rgba(37,164,118,.30)"; ctx.fillRect(cx-half+3,Y(d0),2*half-6,Math.max(0,Y(Math.min(m.z[s.bot],bit))-Y(d0)));
+    // casing: only once the section is fully drilled
+    if(bit>=m.z[s.bot]-1){ ctx.fillStyle=G.steel; ctx.fillRect(cx-half,top,3,Y(m.z[s.bot])-top); ctx.fillRect(cx+half-3,top,3,Y(m.z[s.bot])-top);
+      ctx.beginPath(); ctx.moveTo(cx-half,Y(m.z[s.bot])); ctx.lineTo(cx-half-6,Y(m.z[s.bot])); ctx.lineTo(cx-half,Y(m.z[s.bot])-8); ctx.fill(); ctx.beginPath(); ctx.moveTo(cx+half,Y(m.z[s.bot])); ctx.lineTo(cx+half+6,Y(m.z[s.bot])); ctx.lineTo(cx+half,Y(m.z[s.bot])-8); ctx.fill();
+      SVL.label(ctx,SIZES[k],cx+half+10,Y(m.z[s.bot])-4,{size:10,color:"#c8d3f2"}); }
+  });
+  // drillstring + bit
+  ctx.fillStyle="#cbd5f0"; ctx.fillRect(cx-2,top-10,4,Y(bit)-top+10);
+  const st_=R.state||{}; const col= st_.kick?"#ff5d6c": st_.loss?"#f5b53d":"#19d3f5";
+  SVL.glow(ctx,col,18); ctx.fillStyle=col; ctx.beginPath(); ctx.moveTo(cx-8,Y(bit)-6); ctx.lineTo(cx+8,Y(bit)-6); ctx.lineTo(cx,Y(bit)+6); ctx.fill(); SVL.noGlow(ctx);
+  // kick: gas rising in annulus; losses: fractures
+  const t=performance.now()/1000;
+  if(st_.kick){ ctx.fillStyle="rgba(255,120,130,.9)"; gas.forEach(gq=>{ const y=Y(bit)-((gq.y+t*0.25)%1)*(Y(bit)-top)*0.6; ctx.beginPath(); ctx.arc(cx+gq.x*14+(gq.x>0?6:-6),y,2.2,0,7); ctx.fill(); }); SVL.label(ctx,"INFLUX",cx+20,Y(bit),{size:11,bold:true,serif:true,bg:"#ff5d6c"}); }
+  if(st_.loss){ ctx.strokeStyle="#f5b53d"; ctx.lineWidth=1.5; SVL.glow(ctx,"#f5b53d",8); for(let k=0;k<4;k++){ const y=Y(bit)-12-k*16; ctx.beginPath(); ctx.moveTo(cx-10,y); ctx.lineTo(cx-30-k*6,y+6); ctx.lineTo(cx-44-k*8,y+2); ctx.moveTo(cx+10,y+4); ctx.lineTo(cx+32+k*5,y+9); ctx.stroke(); } SVL.noGlow(ctx); SVL.label(ctx,"MUD LOSSES",cx+20,Y(bit)-30,{size:11,bold:true,serif:true,bg:"#f5b53d"}); }
+  // depth ticks
+  SVL.niceTicks(0,m.TD,6).forEach(d=>{ if(d>m.TD) return; SVL.label(ctx,(d/1000)+"k",4,Y(d),{size:10,color:"#7d8ab0"}); });
+}
+SVL.loop(()=>stg.redraw()).play();
+run();
+</script>
+</body>
+</html>

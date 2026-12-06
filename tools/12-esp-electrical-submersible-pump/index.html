@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Electrical submersible pump (ESP) simulator: pump curves and affinity laws with VSD, system TDH curve, operating point and range, motor power, motor cooling and gas at intake.">
+<title>ESP · Electrical Submersible Pump</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:640px}.two{display:grid;grid-template-columns:minmax(230px,300px) 1fr;gap:14px}@media(max-width:900px){.two{grid-template-columns:1fr}#stageWrap{height:480px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>ESP string &amp; operating point</h2><span class="chip" id="st">—</span></div>
+      <div class="bd two">
+        <div class="stage" id="stageWrap" style="border-radius:12px;border:1px solid var(--line)"><canvas id="stage" aria-label="Animated ESP string in a well"></canvas></div>
+        <div><div id="chH" style="height:380px"></div>
+          <div class="legend" style="margin:10px 0"><span><i style="background:#13a6c4"></i>pump curve at VSD frequency</span><span><i style="background:#9575e8"></i>40 / 50 / 60 / 70 Hz</span><span><i style="background:#cf800a"></i>system (well) TDH</span><span><i style="background:rgba(47,208,138,.5)"></i>recommended range</span></div></div>
+      </div>
+      <div class="bd" style="padding-top:0"><div class="ctl" style="margin:0"><label><span>Years on production</span><b id="yLbl">0.0 yr</b></label></div>
+        <div class="transport"><button class="btn primary" id="bPlay">▶ Run well life</button><button class="btn" id="bPause">❚❚ Pause</button><button class="btn" id="bReset">↺ Reset</button><span class="note">VSD control</span><div id="vsdSeg"></div><span class="note" id="lifeNote">Reservoir pressure declines. In Auto mode the drive raises frequency to keep the pump in its range.</span></div></div>
+    </div>
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Operating point</h2></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Pump efficiency</h2></div><div class="bd"><div id="chE" style="height:250px"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Pump curve, affinity laws and system curve</summary>
+      <code class="eq">H₆₀(q) = H₀·(1 + 0.2216·x − 0.5016·x²),  x = q/q_BEP        η(q) = η_max·(2x − x²)      (generic radial/mixed-flow stage)</code>
+      <code class="eq">q_f = q₆₀·(f/60)     H_f = H₆₀·(f/60)²     P_f = P₆₀·(f/60)³          (affinity laws)</code>
+      <code class="eq">TDH = (D_pump − PIP/grad) + F_tubing + p_wh/grad      PIP = p̄ − q/J − grad·(D_perf − D_pump)</code>
+      <code class="eq">BHP = q·TDH·SG / (135 770·η)      motor cooling: v_annulus = q / A(casing − motor) ≥ 1 ft/s</code>
+      <p>Tubing friction uses Hazen–Williams (C = 120). The recommended range is 0.7–1.3 × BEP at the running frequency: below it the pump is in downthrust, above it in upthrust.</p>
+      <p class="note">Generic stage curves, water-like viscosity, and no gas degradation of head (the gas volume fraction is only flagged). Use the manufacturer's catalogue curves and viscosity corrections for a real design.</p></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "ESP · Electrical Submersible Pump", sub: "Pump curves · affinity laws & VSD · system TDH · operating range · motor power & cooling", domain: "Oil & Gas · Artificial lift", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("ESP");
+P.f=SVL.slider(g,{label:"VSD frequency",min:30,max:70,step:0.5,value:55,unit:"Hz",dec:1,onInput:calc});
+P.n=SVL.slider(g,{label:"Number of stages",min:20,max:450,step:1,value:220,dec:0,onInput:calc});
+P.qb=SVL.slider(g,{label:"Pump BEP rate at 60 Hz",min:300,max:8000,step:50,value:2000,unit:"bbl/d",dec:0,onInput:calc});
+P.H0=SVL.slider(g,{label:"Shut-in head per stage (60 Hz)",min:10,max:60,step:1,value:32,unit:"ft",dec:0,onInput:calc});
+P.eta=SVL.slider(g,{label:"Peak stage efficiency",min:0.4,max:0.78,step:0.01,value:0.66,dec:2,onInput:calc});
+P.Dp=SVL.slider(g,{label:"Pump setting depth",min:2000,max:12000,step:100,value:7000,unit:"ft",dec:0,onInput:calc});
+g=grp("Well");
+P.pr=SVL.slider(g,{label:"Reservoir pressure",min:800,max:5000,step:25,value:2800,unit:"psi",dec:0,onInput:calc});
+P.J=SVL.slider(g,{label:"Productivity index",min:0.2,max:20,step:0.1,value:2.0,unit:"bbl/d/psi",dec:1,onInput:calc});
+P.sg=SVL.slider(g,{label:"Liquid SG",min:0.8,max:1.15,step:0.01,value:1.02,dec:2,onInput:calc});
+P.pwh=SVL.slider(g,{label:"Wellhead pressure",min:30,max:600,step:10,value:150,unit:"psi",dec:0,onInput:calc});
+P.gor=SVL.slider(g,{label:"Producing GOR",min:0,max:1500,step:10,value:150,unit:"scf/bbl",dec:0,onInput:calc});
+const tw=SVL.el("div",{class:"ctl"},"<label><span>Tubing ID</span></label>"); g.appendChild(tw);
+P.id=SVL.seg(tw,{options:[{value:"1.995",label:"2⅜″"},{value:"2.441",label:"2⅞″"},{value:"2.992",label:"3½″"},{value:"3.958",label:"4½″"}],value:"2.441",onChange:calc});
+
+let R=null;
+const Hst60=(q)=>{ const x=q/P.qb.get(); return P.H0.get()*(1+0.2216*x-0.5016*x*x); };
+const etaSt=(q,f)=>{ const x=q/(P.qb.get()*f/60); return Math.max(0,P.eta.get()*(2*x-x*x)); };
+function pumpHead(q,f){ const r=f/60; return P.n.get()*r*r*Hst60(q/r); }
+function sys(q){ const grad=0.433*P.sg.get(), Dp=P.Dp.get(), Dperf=Dp+250;
+  const pwf=P.pr.get()-q/P.J.get(); const PIP=pwf-grad*(Dperf-Dp);
+  const gpm=q/34.3, id=+P.id.get(); const F=2.083*Math.pow(100/120,1.85)*Math.pow(gpm,1.85)/Math.pow(id,4.8655)*Dp/1000;
+  return {TDH:(Dp-PIP/grad)+F+P.pwh.get()/grad, PIP, F, pwf}; }
+function calc(){
+  const f=P.f.get(), qmaxP=1.65*P.qb.get()*f/60, qmaxW=P.J.get()*P.pr.get();
+  const qs=SVL.linspace(0,Math.min(qmaxP, qmaxW*1.2),120);
+  let lo=0, hi=Math.min(qmaxP*0.999,qmaxW*0.999), op=null;
+  const fn=q=>pumpHead(q,f)-sys(q).TDH;
+  if(fn(lo)>0 && fn(hi)<0){ for(let k=0;k<60;k++){ const m=(lo+hi)/2; fn(m)>0?lo=m:hi=m; } op=(lo+hi)/2; }
+  else if(fn(hi)>=0){ op=hi; } // pump can lift more than the well gives → pumped off
+  const s= op!==null? sys(op): null;
+  const grad=0.433*P.sg.get();
+  const eta= op? etaSt(op,f):0, H= op? pumpHead(op,f):0;
+  const BHP= op&&eta>0? op*H*P.sg.get()/(135770*eta):0;
+  const motor=[30,45,60,75,90,100,125,150,180,200,225,250,300,350,400,450,500,600,750].find(m=>m>=BHP*1.15)||900;
+  // gas at intake
+  const PIP=s?s.PIP:0, Rs=Math.min(P.gor.get(),0.18*Math.max(PIP,14.7)), Bg=15.3/Math.max(PIP,30)/5.615, gv=Math.max(0,P.gor.get()-Rs)*Bg, GVF=gv/(1+gv);
+  const vcool= op? op*5.615/86400/((Math.PI/4)*(Math.pow(6.276/12,2)-Math.pow(4.56/12,2))) : 0;
+  const lo_=0.7*P.qb.get()*f/60, hi_=1.3*P.qb.get()*f/60;
+  R={op,s,eta,H,BHP,motor,GVF,vcool,lo_,hi_,f,PIP,qmaxW,grad};
+  const curves=[40,50,60,70].map(ff=>({name:ff===40?"40–70 Hz":"",color:"#9575e8",dash:[3,4],width:1.1,noHover:true,data:SVL.linspace(0,1.65*P.qb.get()*ff/60,60).map(q=>[q,pumpHead(q,ff)])}));
+  chH.set({series:[...curves,{name:"pump @ "+SVL.fmt(f,1)+" Hz",color:"#13a6c4",width:2.8,data:SVL.linspace(0,qmaxP,100).map(q=>[q,pumpHead(q,f)])},{name:"system TDH",color:"#cf800a",width:2.5,data:qs.filter(q=>q<qmaxW).map(q=>[q,sys(q).TDH])}],
+    bands:[{x0:lo_,x1:hi_,color:"rgba(47,208,138,.10)",label:"recommended range"}],points:op?[{x:op,y:H,label:SVL.fmt(op,0)+" bbl/d · "+SVL.fmt(H,0)+" ft",color:"#ffffff",r:6}]:[],xMin:0,xMax:1.65*P.qb.get()*70/60,yMin:0,legend:false});
+  chE.set({series:[{name:"stage efficiency",color:"#25a476",width:2.5,data:SVL.linspace(0,qmaxP,80).map(q=>[q,100*etaSt(q,f)])}],xMin:0,xMax:1.65*P.qb.get()*70/60,yMin:0,yMax:100,points:op?[{x:op,y:100*eta,color:"#ffffff"}]:[],bands:[{x0:lo_,x1:hi_,color:"rgba(47,208,138,.10)"}]});
+  const stt=SVL.$("#st");
+  if(!op){stt.textContent="Cannot lift — no flow";stt.className="chip bad";}
+  else if(PIP<120){stt.textContent="Pumped off (low intake p)";stt.className="chip bad";}
+  else if(op<lo_){stt.textContent="Downthrust · left of range";stt.className="chip warn";}
+  else if(op>hi_){stt.textContent="Upthrust · right of range";stt.className="chip warn";}
+  else {stt.textContent="In recommended range";stt.className="chip good";}
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Liquid rate",v:op?SVL.fmt(op,0):"0",u:"bbl/d",cls:op?"good":"bad"},
+    {k:"Total dynamic head",v:SVL.fmt(H,0),u:"ft"},
+    {k:"Intake pressure",v:SVL.fmt(PIP,0),u:"psi",cls:PIP<120?"bad":""},
+    {k:"Fluid over pump",v:SVL.fmt(Math.max(0,PIP/grad),0),u:"ft"},
+    {k:"Stage efficiency",v:SVL.fmt(100*eta,0),u:"%"},
+    {k:"Brake horsepower",v:SVL.fmt(BHP,0),u:"hp"},
+    {k:"Suggested motor",v:SVL.fmt(motor,0),u:"hp (60 Hz)"},
+    {k:"Gas at intake (GVF)",v:SVL.fmt(100*GVF,0),u:"%",cls:GVF>0.25?"bad":GVF>0.1?"warn":"good"},
+    {k:"Motor cooling velocity",v:SVL.fmt(vcool,2),u:"ft/s",cls:vcool<1?"warn":"good"},
+    {k:"p_wf",v:s?SVL.fmt(s.pwf,0):"—",u:"psi"},
+    {k:"Drawdown",v:s?SVL.fmt(P.pr.get()-s.pwf,0):"—",u:"psi"},
+    {k:"Max well rate (AOF)",v:SVL.fmt(qmaxW,0),u:"bbl/d"}]);
+}
+const chH=SVL.Chart(SVL.$("#chH"),{xLabel:"liquid rate [bbl/d]",yLabel:"head [ft]",file:"esp-head"});
+const chE=SVL.Chart(SVL.$("#chE"),{xLabel:"liquid rate [bbl/d]",yLabel:"efficiency [%]",file:"esp-efficiency"});
+
+/* ---------- drawing ---------- */
+const cv=SVL.$("#stage"); const stg=SVL.canvas(cv,draw); const rr=SVL.rng(3); const bub=Array.from({length:50},()=>({y:rr(),x:rr()}));
+let spin=0, flow=0;
+function draw(st){
+  const ctx=st.ctx,w=st.w,h=st.h; ctx.clearRect(0,0,w,h); if(!R) return; const G=SVL.GEO;
+  const top=70, bot=h-20, cx=w*0.5, Dp_=P.Dp.get(), base=bot-165, Y=d=> d<=Dp_ ? top+(base-top)*d/Dp_ : base+(d-Dp_)*0.4;
+  ctx.fillStyle="#0a1a2e"; ctx.fillRect(0,0,w,top); for(let i=0;i<4;i++){ ctx.fillStyle=G.over[i]; ctx.fillRect(0,top+(bot-top)*i/4,w,(bot-top)/4+1); }
+  ctx.fillStyle=G.sand; ctx.fillRect(0,base+112,w,bot-base-112+20); SVL.speckle(ctx,0,base+112,w,60,G.sandSpeck,0.02,4); SVL.label(ctx,"reservoir",8,base+124,{size:10,color:"#f0c987"});
+  // casing
+  const cw=46; ctx.fillStyle="#0b1226"; ctx.fillRect(cx-cw/2,top,cw,bot-top); ctx.strokeStyle=G.steel; ctx.lineWidth=2; ctx.strokeRect(cx-cw/2,top,cw,bot-top);
+  // fluid level in annulus
+  const fl = R.op? Math.max(0,P.Dp.get()-Math.max(0,R.PIP/R.grad)) : P.Dp.get()*0.3; ctx.fillStyle="rgba(138,90,43,.7)"; ctx.fillRect(cx-cw/2+1,Y(fl),cw-2,bot-Y(fl));
+  SVL.label(ctx,"fluid level",cx+cw/2+6,Y(fl),{size:10,color:"#f0c987"});
+  // perforations
+  ctx.fillStyle="#f59e0b"; for(let y=base+118; y<bot-4; y+=9){ ctx.fillRect(cx-cw/2-10,y,10,2); ctx.fillRect(cx+cw/2,y,10,2); }
+  // tubing
+  const tw=14; ctx.fillStyle="#132548"; ctx.fillRect(cx-tw/2,top-10,tw,Y(P.Dp.get())-top+10); ctx.strokeStyle="#7b8db8"; ctx.lineWidth=1.5; ctx.strokeRect(cx-tw/2,top-10,tw,Y(P.Dp.get())-top+10);
+  // flow in tubing
+  if(R.op){ ctx.fillStyle="#f59e0b"; for(let k=0;k<14;k++){ const y=Y(P.Dp.get())-((k/14+flow)%1)*(Y(P.Dp.get())-top); ctx.fillRect(cx-2,y,4,8);} }
+  // cable
+  ctx.strokeStyle="#ffd166"; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(cx+tw/2+3,top-20); ctx.lineTo(cx+tw/2+3,Y(P.Dp.get())+150); ctx.stroke();
+  // ESP assembly (drawn not to scale): pump, intake, seal, motor, sensor
+  const p0=Y(P.Dp.get())-80, pumpH=80, ew=24; const ex=cx-ew/2;
+  ctx.fillStyle="#1e3a6e"; ctx.fillRect(ex,p0,ew,pumpH); ctx.strokeStyle="#19d3f5"; ctx.lineWidth=1; ctx.strokeRect(ex,p0,ew,pumpH);
+  // rotating impellers
+  const ns=10; for(let i=0;i<ns;i++){ const y=p0+6+i*(pumpH-10)/ns; const a=spin+i*0.6; ctx.strokeStyle="#7df0ff"; ctx.lineWidth=1.5; ctx.beginPath(); for(let b=0;b<3;b++){ const aa=a+b*2.094; ctx.moveTo(cx,y+3); ctx.lineTo(cx+Math.cos(aa)*ew*0.42,y+3+Math.sin(aa)*2.5); } ctx.stroke(); }
+  SVL.glow(ctx,"#19d3f5",14); ctx.strokeStyle="rgba(25,211,245,.6)"; ctx.strokeRect(ex,p0,ew,pumpH); SVL.noGlow(ctx);
+  const ix=p0+pumpH; ctx.fillStyle="#3a4766"; ctx.fillRect(ex,ix,ew,14); ctx.fillStyle="#0b1226"; for(let k=0;k<3;k++) ctx.fillRect(ex+3+k*7,ix+4,4,6);
+  ctx.fillStyle="#4b5a80"; ctx.fillRect(ex,ix+14,ew,22);
+  ctx.fillStyle="#7c3aed"; SVL.glow(ctx,"#7c3aed",12); ctx.fillRect(ex,ix+36,ew,56); SVL.noGlow(ctx);
+  ctx.fillStyle="#3a4766"; ctx.fillRect(ex+4,ix+92,ew-8,10);
+  const lab=(t,y)=>SVL.label(ctx,t,cx-cw/2-8,y,{align:"right",size:10.5,color:"#c8d3f2"});
+  lab("pump · "+P.n.get()+" stages",p0+pumpH/2); lab("intake",ix+7); lab("seal / protector",ix+25); lab("motor",ix+64); lab("sensor",ix+97);
+  // gas bubbles at intake
+  if(R.GVF>0.05){ ctx.fillStyle="rgba(233,246,255,.85)"; bub.forEach(b=>{ const y=ix+14+(1-((b.y+flow*2)%1))*(base+118-ix-14); ctx.beginPath(); ctx.arc(cx-cw/2+4+b.x*(cw-8),y,1.5+R.GVF*4,0,7); ctx.fill(); }); }
+  // surface: VSD + wellhead
+  ctx.fillStyle="#0b1226"; SVL.rrect(ctx,14,10,110,46,8); ctx.fill(); ctx.strokeStyle="#19d3f5"; ctx.lineWidth=1; SVL.rrect(ctx,14,10,110,46,8); ctx.stroke();
+  SVL.label(ctx,"VSD",24,22,{size:10,bold:true,serif:true,color:"#19d3f5"}); SVL.label(ctx,SVL.fmt(P.f.get(),1)+" Hz",24,42,{size:16,bold:true,serif:true});
+  ctx.strokeStyle="#ffd166"; ctx.beginPath(); ctx.moveTo(124,33); ctx.lineTo(cx+tw/2+3,33); ctx.lineTo(cx+tw/2+3,top-20); ctx.stroke();
+  ctx.fillStyle=G.steel; ctx.fillRect(cx-16,top-30,32,20); ctx.fillRect(cx+16,top-24,w-cx-16,6);
+  SVL.label(ctx,SVL.fmt(R.op||0,0)+" bbl/d →",w-10,top-36,{align:"right",size:12,bold:true,serif:true,bg:"rgba(19,166,196,.3)",border:true});
+  SVL.label(ctx,SVL.fmt(P.Dp.get(),0)+" ft",cx+cw/2+6,Y(P.Dp.get()),{size:10,color:"#7d8ab0"});
+}
+SVL.loop(dt=>{ if(R){ spin+=dt*P.f.get()*0.25; flow=(flow+dt*0.0006*(R.op||0))%1; } stg.redraw(); }).play();
+/* ---------- life-of-well scenario ---------- */
+const life={y:0,run:false,pr0:null,f0:null,acc:0}; let auto=true;
+SVL.seg(SVL.$("#vsdSeg"),{options:[{value:"a",label:"Auto"},{value:"m",label:"Manual"}],value:"a",onChange:v=>auto=v==="a"});
+function lifeStep(dt){ if(!life.run) return; life.y+=dt*1.2; life.acc+=dt; if(life.acc<0.12) return; life.acc=0;
+  P.pr.set(Math.round(life.pr0*Math.max(0.3,1-0.04*life.y)/25)*25);
+  if(auto && R && R.op){ const target=0.95*P.qb.get()*P.f.get()/60; if(R.op<R.lo_*1.05 && P.f.get()<70) P.f.set(Math.min(70,P.f.get()+0.5)); else if(R.op>R.hi_*0.95 && P.f.get()>30) P.f.set(Math.max(30,P.f.get()-0.5)); }
+  calc(); SVL.$("#yLbl").textContent=SVL.fmt(life.y,1)+" yr";
+  if(!R.op || R.PIP<120){ life.run=false; SVL.$("#bPlay").classList.remove("running"); SVL.$("#lifeNote").innerHTML="<b>Pumped off after "+SVL.fmt(life.y,1)+" years</b> at "+SVL.fmt(P.f.get(),1)+" Hz: the well can no longer feed the pump. Try fewer stages, a smaller pump or a deeper setting."; }
+  else if(life.y>=25){ life.run=false; SVL.$("#bPlay").classList.remove("running"); } }
+SVL.$("#bPlay").onclick=()=>{ if(life.pr0===null){ life.pr0=P.pr.get(); life.f0=P.f.get(); } life.run=true; };
+SVL.$("#bPause").onclick=()=>{ life.run=false; };
+SVL.$("#bReset").onclick=()=>{ life.run=false; if(life.pr0!==null){ P.pr.set(life.pr0); P.f.set(life.f0); } life.y=0; life.pr0=null; SVL.$("#yLbl").textContent="0.0 yr"; calc(); SVL.$("#lifeNote").textContent="Reservoir pressure declines. In Auto mode the drive raises frequency to keep the pump in its range."; };
+SVL.loop(dt=>lifeStep(dt)).play();
+calc();
+</script>
+</body>
+</html>

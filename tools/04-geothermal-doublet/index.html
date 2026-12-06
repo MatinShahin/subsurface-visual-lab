@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>try{var t=new URLSearchParams(location.search).get("theme")||localStorage.getItem("svl-theme");if(t==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="author" content="Matin Shahin">
+<meta name="description" content="Geothermal doublet: dipole streamlines, cold-front propagation, thermal breakthrough, production temperature and power.">
+<title>Geothermal Doublet</title>
+<link rel="stylesheet" href="../../assets/common.css">
+<style>#stageWrap{height:520px} @media(max-width:900px){#stageWrap{height:400px}}</style>
+</head>
+<body>
+<main class="svl-main">
+  <section class="stack">
+    <div class="card">
+      <div class="hd"><h2>Reservoir plan view</h2><div id="laySeg"></div></div>
+      <div class="bd" style="padding-bottom:6px"><div class="legend">
+        <span><i style="background:linear-gradient(90deg,#2563eb,#262a44,#702828)"></i>reservoir temperature (injection → initial)</span>
+        <span><i style="background:rgba(220,235,255,.5)"></i>streamlines</span><span><i style="background:#fff"></i>water parcels</span></div></div>
+      <div class="stage" id="stageWrap"><canvas id="stage" aria-label="Geothermal doublet plan view"></canvas></div>
+      <div class="bd">
+        <div class="ctl" style="margin:0"><label><span>Years of operation</span><b id="tLbl">0 yr</b></label><input type="range" id="tSl" min="0" max="1000" value="0" style="width:100%"></div>
+        <div class="transport sticky" style="margin-top:8px"><button class="btn primary" id="bPlay">▶ Play</button><button class="btn" id="bPause">❚❚ Pause</button><span class="note" id="btNote"></span></div>
+      </div>
+    </div>
+    
+  </section>
+  <aside class="stack">
+    <div class="card"><div class="hd"><h2>Now</h2><span class="chip" id="st">—</span></div><div class="bd"><div id="kpis"></div></div></div>
+    <div class="card"><div class="hd"><h2>Inputs</h2></div><div class="bd" id="ctl"></div></div>
+    <div class="card"><div class="hd"><h2>Production performance</h2></div><div class="bd">
+      <div id="chT" style="height:220px"></div><div style="height:10px"></div><div id="chPw" style="height:220px"></div></div></div>
+  </aside>
+  <section class="card" style="grid-column:1/-1"><div class="hd"><h2>Method &amp; assumptions</h2></div><div class="bd">
+    <details class="theory" open><summary>Dipole flow and thermal front</summary>
+      <p>The injector and producer form a source–sink pair in a homogeneous, confined aquifer. The Darcy flux is the superposition of two radial fields:</p>
+      <code class="eq">q(x) = Q/(2πH) · [ (x − x_inj)/|x − x_inj|² − (x − x_prod)/|x − x_prod|² ]</code>
+      <p>The cold front moves slower than the water by the thermal retardation factor (ρc)_w/(ρc)_a, where (ρc)_a = φ(ρc)_w + (1−φ)(ρc)_r. The simulator traces streamlines and accumulates thermal travel time along each one. Production temperature is the flow-weighted mix of streamlines that have broken through (with ±10 % smearing for dispersion). The fastest streamline reproduces Gringarten &amp; Sauty (1975):</p>
+      <code class="eq">t_B = π·(ρc)_a·H·L² / (3·(ρc)_w·Q)</code></details>
+    <details class="theory"><summary>Power, pressure and limitations</summary>
+      <ul><li>Thermal power P_th = (ρc)_w·Q·(T_prod − T_inj).</li>
+      <li>Binary (ORC) electric efficiency from DiPippo's (2004) correlation, η[%] ≈ 0.0935·T_prod[°C] − 2.3338, applied when T_prod ≥ 80 °C.</li>
+      <li>Doublet pressure difference Δp ≈ Q·μ/(π·k·H)·ln(L/r_w); pump power = Q·Δp/η_pump.</li>
+      <li>Not included: heat recharge from the confining layers (which delays and softens the decline, so this model is conservative), regional groundwater flow, heterogeneity and channelling (which can bring breakthrough forward dramatically), and temperature-dependent viscosity.</li></ul></details>
+  </div></section>
+</main>
+<script src="../../assets/common.js"></script>
+<script>
+SVL.chrome({ title: "Geothermal Doublet", sub: "Dipole streamlines · cold-front propagation · thermal breakthrough · power output", domain: "Geothermal", root: "../.." });
+const ctl=SVL.$("#ctl"), P={};
+function grp(t){const f=SVL.el("fieldset");f.appendChild(SVL.el("legend",{class:"grp"},t));ctl.appendChild(f);return f;}
+let g=grp("Doublet design");
+P.L=SVL.slider(g,{label:"Well spacing (at reservoir)",min:300,max:3000,step:50,value:1200,unit:"m",dec:0,onInput:recompute});
+P.Q=SVL.slider(g,{label:"Flow rate",min:10,max:200,step:5,value:60,unit:"L/s",dec:0,onInput:recompute});
+P.Tinj=SVL.slider(g,{label:"Re-injection temperature",min:10,max:80,step:1,value:35,unit:"°C",dec:0,onInput:recompute});
+g=grp("Reservoir");
+P.T0=SVL.slider(g,{label:"Initial reservoir temperature",min:50,max:200,step:1,value:95,unit:"°C",dec:0,onInput:recompute});
+P.H=SVL.slider(g,{label:"Net thickness",min:10,max:300,step:5,value:80,unit:"m",dec:0,onInput:recompute});
+P.phi=SVL.slider(g,{label:"Porosity",min:0.05,max:0.35,step:0.01,value:0.2,dec:2,onInput:recompute});
+P.k=SVL.slider(g,{label:"Permeability",min:20,max:5000,step:10,value:800,unit:"mD",dec:0,onInput:recompute});
+P.rc=SVL.slider(g,{label:"Rock heat capacity ρc_r",min:1.8,max:2.8,step:0.05,value:2.2,unit:"MJ/m³K",dec:2,onInput:recompute});
+let horizon=100, tNow=0, layout="plan";
+SVL.seg(SVL.$("#laySeg"),{options:[{value:"plan",label:"Temperature"},{value:"time",label:"Travel time"}],value:"plan",onChange:v=>{layout=v;rasterDirty=true;}});
+
+const rcw=4.18e6, muw=3e-4, yr=365.25*86400;
+let R=null, rasterDirty=true;
+function recompute(){
+  if(P.Tinj.get()>P.T0.get()-10){ P.Tinj.set(P.T0.get()-10); SVL.toast("Re-injection temperature must stay below the reservoir temperature, so it was set to "+SVL.fmt(P.T0.get()-10,0)+" °C."); }
+  const L=P.L.get(), Q=P.Q.get()/1000, H=P.H.get(), phi=P.phi.get(), rca=phi*rcw+(1-phi)*P.rc.get()*1e6;
+  const ret = rcw/rca; // thermal velocity / Darcy flux
+  const xi=-L/2, xp=L/2, rw=0.1;
+  const flux=(x,y)=>{ const dx1=x-xi, dy1=y, r1=dx1*dx1+dy1*dy1, dx2=x-xp, dy2=y, r2=dx2*dx2+dy2*dy2, c=Q/(2*Math.PI*H); return [c*(dx1/r1-dx2/r2), c*(dy1/r1-dy2/r2)]; };
+  const NS=96, lines=[]; const tcap=400*yr;
+  for(let i=0;i<NS;i++){
+    const th=(i+0.5)/NS*2*Math.PI; let x=xi+L*0.01*Math.cos(th), y=L*0.01*Math.sin(th);
+    // time to reach r0 from the well, radial flow: t = π r0² H (ρc)a / (Q (ρc)w)
+    let t = Math.PI*(L*0.01)**2*H/(Q*ret);
+    const pts=[[x,y,t]]; let reached=false;
+    for(let k=0;k<4000;k++){
+      const [qx,qy]=flux(x,y), v=Math.hypot(qx,qy)*ret; if(v<=0) break;
+      const dp=Math.hypot(x-xp,y), ds=Math.min(L*0.02, 0.15*Math.min(Math.hypot(x-xi,y),dp), Math.max(L*0.002, 0.15*dp));
+      // RK2
+      const xm=x+qx/Math.hypot(qx,qy)*ds/2, ym=y+qy/Math.hypot(qx,qy)*ds/2; const [mx,my]=flux(xm,ym); const vm=Math.hypot(mx,my)*ret;
+      x+=mx/Math.hypot(mx,my)*ds; y+=my/Math.hypot(mx,my)*ds; t+=ds/vm;
+      pts.push([x,y,t]);
+      if(Math.hypot(x-xp,y)<L*0.012){reached=true;break;}
+      if(t>tcap||Math.abs(x)>6*L||Math.abs(y)>6*L) break;
+    }
+    lines.push({pts, tArr: reached? t : Infinity, w:1/NS});
+  }
+  const tB = Math.PI*rca*H*L*L/(3*rcw*Q);
+  const T0=P.T0.get(), Ti=P.Tinj.get();
+  const Tprod = t => { let f=0; lines.forEach(l=>{ if(isFinite(l.tArr)){ const z=(t*yr-l.tArr)/(0.1*l.tArr); f+=l.w/(1+Math.exp(-z*4)); } else f+=0; }); return T0 - f*(T0-Ti); };
+  const dp = Q*muw/(Math.PI*P.k.get()*9.869e-16*H)*Math.log(L/rw);
+  const ts=SVL.linspace(0,horizon,301), Ts=ts.map(t=>Tprod(t));
+  const Pth=Ts.map(T=>rcw*Q*(T-Ti)/1e6);
+  const eta=T=>T>=80?Math.max(0,(0.0935*T-2.3338)/100):0;
+  const Pel=Ts.map((T,i)=>Pth[i]*eta(T));
+  const pump=Q*dp/0.6/1e6;
+  R={L,Q,H,lines,tB,ret,rca,ts,Ts,Pth,Pel,dp,pump,T0,Ti,xi,xp,flux};
+  chT.set({series:[{name:"production temperature",color:SVL.COLORS[1],data:ts.map((t,i)=>[t,Ts[i]])}],hlines:[{y:Ti,label:"re-injection",dash:[3,3]}],vlines:[{x:tB/yr,label:"t_B (Gringarten–Sauty)"}],yMin:Math.floor(Ti-5),yMax:T0+5,xMin:0,xMax:horizon});
+  chPw.set({series:[{name:"thermal power",color:SVL.COLORS[0],data:ts.map((t,i)=>[t,Pth[i]])},{name:"ORC electric (gross)",color:SVL.COLORS[2],data:ts.map((t,i)=>[t,Pel[i]])},{name:"pump power",color:SVL.COLORS[4],dash:[5,4],data:[[0,pump],[horizon,pump]]}],xMin:0,xMax:horizon,yMin:0,directLabels:true});
+  SVL.$("#btNote").textContent="Thermal breakthrough ≈ "+SVL.fmt(tB/yr,1)+" yr";
+  rasterDirty=true; setT(tNow);
+}
+const chT=SVL.Chart(SVL.$("#chT"),{xLabel:"time [yr]",yLabel:"temperature [°C]",file:"production-temperature"});
+const chPw=SVL.Chart(SVL.$("#chPw"),{xLabel:"time [yr]",yLabel:"power [MW]",file:"power"});
+function interp(arr,t){ const i=Math.min(arr.length-1,Math.round(t/horizon*(arr.length-1))); return arr[i]; }
+function setT(t){ tNow=SVL.clamp(t,0,horizon); SVL.$("#tSl").value=Math.round(tNow/horizon*1000); SVL.$("#tLbl").textContent=SVL.fmt(tNow,1)+" yr";
+  const T=interp(R.Ts,tNow), Pth=interp(R.Pth,tNow), Pel=interp(R.Pel,tNow);
+  const st=SVL.$("#st"), drop=(R.T0-T)/(R.T0-R.Ti); st.textContent= drop<0.02?"No breakthrough yet": drop<0.15?"Early breakthrough":"Declining"; st.className="chip "+(drop<0.02?"good":drop<0.15?"warn":"bad");
+  SVL.kpis(SVL.$("#kpis"),[
+    {k:"Production T",v:SVL.fmt(T,1),u:"°C"},
+    {k:"Thermal power",v:SVL.fmt(Pth,1),u:"MWth"},
+    {k:"Electric (ORC)",v:SVL.fmt(Pel,2),u:"MWe"},
+    {k:"Pump power",v:SVL.fmt(R.pump,2),u:"MW",cls:R.pump>Pth*0.1?"warn":""},
+    {k:"Breakthrough t_B",v:SVL.fmt(R.tB/yr,1),u:"yr"},
+    {k:"Doublet Δp",v:SVL.fmt(R.dp/1e5,1),u:"bar",cls:R.dp>100e5?"bad":R.dp>40e5?"warn":"good"},
+    {k:"Front / water speed",v:SVL.fmt(R.ret*P.phi.get(),2),u:"ratio"},
+    {k:"Energy to date",v:SVL.fmt(R.Pth.slice(0,Math.round(tNow/horizon*300)+1).reduce((a,b)=>a+b,0)*horizon/300*8.766,0),u:"GWh_th"}]);
+  const v=[{x:R.tB/yr,label:"t_B"},{x:tNow,label:"now",color:"#e8eeff",dash:[2,2]}]; chT.set({vlines:v}); chPw.set({vlines:v}); rasterDirty=true; }
+SVL.$("#tSl").addEventListener("input",e=>setT(e.target.value/1000*horizon));
+const loop=SVL.loop(dt=>{ let t=tNow+dt*horizon/25; if(t>=horizon){t=horizon;loop.pause();} setT(t); });
+SVL.$("#bPlay").onclick=()=>{ if(tNow>=horizon) tNow=0; loop.play(); }; SVL.$("#bPause").onclick=()=>loop.pause();
+
+/* ---------------- drawing ---------------- */
+const cv=SVL.$("#stage"); const off=document.createElement("canvas"); let gridN=[0,0];
+const parts=[]; const rr=SVL.rng(9); for(let i=0;i<260;i++) parts.push({li:Math.floor(rr()*96), s:rr()});
+function colT(u){ // u: 0 cold .. 1 hot
+  const a=[37,99,235], m=SVL.light?[226,231,240]:[38,42,68], b=SVL.light?[194,70,58]:[112,40,40]; const c = u<0.5 ? a.map((v,i)=>v+(m[i]-v)*u*2) : m.map((v,i)=>v+(b[i]-v)*(u-0.5)*2); return c; }
+function raster(W,Hh,X0,Y0,sc){
+  const nx=Math.ceil(W/3), ny=Math.ceil(Hh/3); off.width=nx; off.height=ny; const tg=new Float64Array(nx*ny).fill(Infinity);
+  R.lines.forEach(l=>{ for(let k=0;k<l.pts.length;k++){ const p=l.pts[k]; const ix=Math.floor((X0(p[0]))/3), iy=Math.floor((Y0(p[1]))/3); if(ix>=0&&iy>=0&&ix<nx&&iy<ny){ const j=iy*nx+ix; if(p[2]<tg[j]) tg[j]=p[2]; } } });
+  // dilate to fill gaps between streamlines
+  for(let pass=0;pass<6;pass++){ const cp=tg.slice(); for(let y=1;y<ny-1;y++) for(let x=1;x<nx-1;x++){ const j=y*nx+x; if(isFinite(cp[j])) continue; let s=0,c=0; [[1,0],[-1,0],[0,1],[0,-1]].forEach(d=>{const v=cp[j+d[0]+d[1]*nx]; if(isFinite(v)){s+=v;c++;}}); if(c>=2) tg[j]=s/c; } }
+  const img=off.getContext("2d").createImageData(nx,ny); const tN=tNow*yr;
+  for(let j=0;j<nx*ny;j++){ let c;
+    if(layout==="plan"){ const ta=tg[j]; const u = isFinite(ta) ? SVL.clamp((ta-tN)/(0.12*Math.max(ta,1))*0.5+0.5,0,1) : 1; c=colT(u); }
+    else { const ta=tg[j]; const u = isFinite(ta) ? SVL.clamp(Math.log10(ta/yr+0.1)/Math.log10(horizon*4),0,1):1; const s=SVL.light?[8,140,175]:[25,211,245], e=SVL.light?[234,239,247]:[11,18,38]; c=s.map((v,i)=>v+(e[i]-v)*u); }
+    img.data[j*4]=c[0]; img.data[j*4+1]=c[1]; img.data[j*4+2]=c[2]; img.data[j*4+3]=255; }
+  off.getContext("2d").putImageData(img,0,0); rasterDirty=false;
+}
+const stg=SVL.canvas(cv,draw); let lastW=0;
+window.addEventListener("svl-theme",()=>{ rasterDirty=true; stg.redraw(); });
+function draw(st){
+  if(!R) return; const ctx=st.ctx,w=st.w,h=st.h;
+  const half=Math.max(R.L*1.4, 0), sc=Math.min(w/(2*half), h/(1.5*half)), cx=w/2, cy=h/2;
+  const X=x=>cx+x*sc, Y=y=>cy-y*sc;
+  if(rasterDirty||lastW!==w){ raster(w,h,X,Y,sc); lastW=w; }
+  ctx.imageSmoothingEnabled=true; ctx.drawImage(off,0,0,off.width*3,off.height*3);
+  // streamlines
+  ctx.strokeStyle="rgba(220,235,255,.22)"; ctx.lineWidth=0.8;
+  R.lines.forEach((l,i)=>{ if(i%2) return; ctx.beginPath(); l.pts.forEach((p,k)=>k?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1]))); ctx.stroke(); });
+  // cold-front contour (points where thermal time = now)
+  const tN=tNow*yr; ctx.fillStyle="#e8eeff";
+  const front=[]; R.lines.forEach(l=>{ for(let k=1;k<l.pts.length;k++){ if(l.pts[k-1][2]<=tN && l.pts[k][2]>tN){ front.push(l.pts[k]); break; } } });
+  ctx.strokeStyle="#19d3f5"; ctx.lineWidth=2; SVL.glow(ctx,"#19d3f5",10); ctx.setLineDash([6,4]); ctx.beginPath(); front.forEach((p,i)=>i?ctx.lineTo(X(p[0]),Y(p[1])):ctx.moveTo(X(p[0]),Y(p[1]))); if(front.length>2) ctx.closePath(); ctx.stroke(); ctx.setLineDash([]); SVL.noGlow(ctx);
+  // parcels
+  ctx.fillStyle="#fff"; ctx.strokeStyle="rgba(25,211,245,.7)"; ctx.lineWidth=0.6;
+  parts.forEach(p=>{ const l=R.lines[p.li]; const n=l.pts.length; const k=Math.min(n-1,Math.floor(p.s*(n-1))); const q=l.pts[k]; ctx.beginPath(); ctx.arc(X(q[0]),Y(q[1]),2,0,7); ctx.fill(); ctx.stroke(); });
+  // wells
+  const well=(x,lab,col)=>{ ctx.fillStyle=col; ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(X(x),Y(0),11,0,7); ctx.fillStyle="#0b1226"; ctx.fill(); ctx.stroke(); ctx.fillStyle=col; SVL.glow(ctx,col,16); ctx.beginPath(); ctx.arc(X(x),Y(0),7,0,7); ctx.fill(); SVL.noGlow(ctx); SVL.label(ctx,lab,X(x),Y(0)+24,{align:"center",bold:true,serif:true,size:11,bg:"rgba(11,18,38,.85)",border:true}); };
+  well(R.xi,"INJECTOR "+SVL.fmt(R.Ti,0)+"°C","#19d3f5"); well(R.xp,"PRODUCER","#f5783c");
+  // scale bar
+  const sb=SVL.niceTicks(0,R.L*0.6,2)[1]||500; ctx.strokeStyle="#e8eeff"; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(14,h-14); ctx.lineTo(14+sb*sc,h-14); ctx.stroke(); SVL.label(ctx,SVL.fmt(sb,0)+" m",14,h-26,{size:11,bg:"rgba(11,18,38,.78)"});
+  SVL.label(ctx,layout==="plan"?"t = "+SVL.fmt(tNow,1)+" yr · dashed: thermal front":"thermal travel time from injector (log scale)",12,16,{size:12,bold:true,bg:"rgba(11,18,38,.78)"});
+  // inset section
+  const iw=150, ih=110, ix=w-iw-10, iy=10; ctx.fillStyle="rgba(8,13,28,.9)"; ctx.fillRect(ix,iy,iw,ih); ctx.strokeStyle="#e8eeff"; ctx.lineWidth=1.5; ctx.strokeRect(ix,iy,iw,ih);
+  SVL.label(ctx,"SECTION",ix+iw/2,iy+10,{align:"center",bold:true,serif:true,size:10});
+  ctx.fillStyle="#4a3a22"; ctx.fillRect(ix+4,iy+ih-30,iw-8,18); ctx.fillStyle="#e8eeff"; ctx.fillRect(ix+iw/2-14,iy+20,28,8);
+  ctx.lineWidth=2; ctx.strokeStyle="#19d3f5"; ctx.beginPath(); ctx.moveTo(ix+iw/2-6,iy+28); ctx.quadraticCurveTo(ix+iw/2-8,iy+60,ix+26,iy+ih-20); ctx.stroke();
+  ctx.strokeStyle="#f5783c"; ctx.beginPath(); ctx.moveTo(ix+iw/2+6,iy+28); ctx.quadraticCurveTo(ix+iw/2+8,iy+60,ix+iw-26,iy+ih-20); ctx.stroke();
+  SVL.label(ctx,"L = "+SVL.fmt(R.L,0)+" m",ix+iw/2,iy+ih-6,{align:"center",size:10});
+}
+function moveParts(dt){ if(!R) return; parts.forEach(p=>{ const l=R.lines[p.li]; const n=l.pts.length; p.s+=dt*0.05*(isFinite(l.tArr)?Math.min(3, 60*yr/l.tArr):0.3); if(p.s>=1){ p.s=0; p.li=Math.floor(rr()*R.lines.length);} }); }
+SVL.loop(dt=>{moveParts(dt);stg.redraw();}).play();
+recompute(); setT(30);
+</script>
+</body>
+</html>
